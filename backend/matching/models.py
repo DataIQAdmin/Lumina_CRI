@@ -1,6 +1,29 @@
+from django.conf import settings
 from django.db import models
 
 from sources.models import Source
+
+
+class Person(models.Model):
+    """One real customer's stable ID, shown as "C-10001". It stays with the person when matching runs again, when
+    records are linked or kept apart, and when a source is added: regrouping keeps each group on the ID most of its
+    records already had (matching/service.py, regroup). A person whose records are all gone keeps their row, so an ID
+    is never given to someone else."""
+
+    FIRST = 10001
+
+    number = models.PositiveIntegerField(unique=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["number"]
+
+    @property
+    def code(self):
+        return f"C-{self.number}"
+
+    def __str__(self):
+        return self.code
 
 
 class Profile(models.Model):
@@ -17,7 +40,7 @@ class Profile(models.Model):
     # Where each field came from: {"name": "core.customer_master", ...}
     tables = models.JSONField(default=dict)
     updated_at = models.DateTimeField(null=True, blank=True)  # newest "Last updated" of its rows
-    person = models.CharField(max_length=20, blank=True, db_index=True)  # the group it belongs to, e.g. "P-12"
+    person = models.CharField(max_length=20, blank=True, db_index=True)  # the person it belongs to: Person.code, e.g. "C-10001"
     rows = models.JSONField(default=dict)  # {"total": 3, "clean": 2}: the customer's rows in mapped tables
     held = models.JSONField(default=list)  # fields with a value only in held-back rows, e.g. ["pan"]
     # Trust score (matching/trust.py): 0-100 from the five rules, its band, each rule's score and why, and what
@@ -88,3 +111,99 @@ class MatchSettings(models.Model):
     values = models.JSONField(default=dict)
     updated_by = models.CharField(max_length=150, blank=True)
     updated_at = models.DateTimeField(auto_now=True)
+
+
+class GoldenRecord(models.Model):
+    """One saved version of a person's golden record (matching/golden_store.py). A new version is saved only when
+    what the record says changes (its fingerprint), so the versions are the record's history.
+
+    Status of a version:
+      draft       the newest version, not approved yet
+      approved    the newest version, approved by a person as it stands
+      stale       was approved, but a newer version replaced it: someone should check the new one
+      superseded  an older draft that a newer version replaced
+      retired     the person no longer exists (their records were regrouped or removed)
+    """
+
+    DRAFT, APPROVED, STALE, SUPERSEDED, RETIRED = "draft", "approved", "stale", "superseded", "retired"
+    STATUS_CHOICES = [(DRAFT, "Draft"), (APPROVED, "Approved"), (STALE, "Changed since approval"),
+                      (SUPERSEDED, "Replaced"), (RETIRED, "Retired")]
+
+    person = models.CharField(max_length=20, db_index=True)  # e.g. "C-10001", as on Profile.person
+    version = models.PositiveIntegerField()
+    status = models.CharField(max_length=12, choices=STATUS_CHOICES, default=DRAFT, db_index=True)
+    fingerprint = models.TextField()
+    conflicts = models.PositiveSmallIntegerField(default=0)  # fields whose sources hold a differing identity detail
+    # Data quality per dimension (completeness, validity, accuracy, consistency, uniqueness, integrity): filled later.
+    dq = models.JSONField(default=dict)
+    built_at = models.DateTimeField(auto_now_add=True)
+    approved_by = models.CharField(max_length=150, blank=True)
+    approved_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["person", "-version"]
+        constraints = [models.UniqueConstraint(fields=["person", "version"], name="one_golden_version_per_person")]
+
+    def __str__(self):
+        return f"{self.person} v{self.version} ({self.status})"
+
+
+class GoldenValue(models.Model):
+    """One field of one golden record version: the chosen value, the record it came from, the rule that chose it
+    and why, and every other value with why it was not chosen."""
+
+    record = models.ForeignKey(GoldenRecord, on_delete=models.CASCADE, related_name="items")
+    field = models.CharField(max_length=20)
+    position = models.PositiveSmallIntegerField(default=0)  # display order
+    label = models.CharField(max_length=60)
+    value = models.TextField(blank=True)  # as shown on screens: PAN and Aadhaar stay masked
+    # The winning record. Kept as source and key too, so the history still reads after the record is gone.
+    profile = models.ForeignKey(Profile, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    source_name = models.CharField(max_length=100, blank=True)
+    source_key = models.CharField(max_length=200, blank=True)
+    rule = models.CharField(max_length=40)
+    why = models.TextField(blank=True)
+    conflict = models.BooleanField(default=False)
+    others = models.JSONField(default=list)  # [{profile, source, key, value, why, same}]
+    correction = models.ForeignKey("PersonCorrection", on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+
+    class Meta:
+        ordering = ["record", "position"]
+        constraints = [models.UniqueConstraint(fields=["record", "field"], name="one_value_per_golden_field")]
+
+    def __str__(self):
+        return f"{self.record} {self.field}={self.value}"
+
+
+class PersonCorrection(models.Model):
+    """A person's fix to one field of one customer's golden record, backed by evidence.
+
+    Maker-checker: one person proposes, a different person approves or rejects (stewardship/services.py). An approved
+    correction wins over every source in the golden record until a newer approved correction replaces it.
+    PAN and CKYC are stored encrypted; screens only ever see them masked.
+    """
+
+    PENDING, APPROVED, REJECTED = "pending", "approved", "rejected"
+    STATUS_CHOICES = [(PENDING, "Pending"), (APPROVED, "Approved"), (REJECTED, "Rejected")]
+
+    person = models.CharField(max_length=20, db_index=True)  # the customer ID, e.g. "C-10001"
+    field = models.CharField(max_length=20)
+    value = models.TextField()  # cleaned; PAN and CKYC encrypted
+    previous_value = models.TextField(blank=True)  # the golden value when the fix was proposed, as shown (masked)
+    evidence_ref = models.CharField(max_length=120)  # e.g. "KYC form #4471" or "call recording 2026-10-09"
+    reason = models.TextField()
+    status = models.CharField(max_length=10, choices=STATUS_CHOICES, default=PENDING, db_index=True)
+    proposed_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+")
+    proposed_by_name = models.CharField(max_length=150)
+    proposed_at = models.DateTimeField(auto_now_add=True)
+    decided_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+                                   related_name="+")
+    decided_by_name = models.CharField(max_length=150, blank=True)
+    decided_at = models.DateTimeField(null=True, blank=True)
+    decision_note = models.TextField(blank=True)
+
+    class Meta:
+        ordering = ["-proposed_at", "-id"]
+
+    def __str__(self):
+        return f"{self.person} {self.field} ({self.status})"

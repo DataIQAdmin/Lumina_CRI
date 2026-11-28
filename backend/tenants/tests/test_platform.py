@@ -6,7 +6,6 @@ from django.contrib.auth.models import Group, User
 from django_tenants.utils import schema_context
 from rest_framework.test import APIClient
 
-from mdm.models import Customer
 from tenants.models import PlatformEvent, Tenant
 
 
@@ -41,12 +40,13 @@ def test_health_cards_show_counts_not_customers(platform):
     # Test requests switch the connection's schema, so bank data is set up explicitly inside Axis.
     with schema_context("axis"):
         from ingestion.models import SourceRecord
-        from mdm.services import build_customers
+        from matching.models import Person, Profile
         from sources.models import Source
 
-        SourceRecord.objects.create(source=Source.objects.get(code="flexcube"), source_record_id="1", name="Asha")
-        build_customers()
-        Customer.objects.create()  # no connected system describes this one: not counted
+        flexcube = Source.objects.get(code="flexcube")
+        SourceRecord.objects.create(source=flexcube, source_record_id="1", name="Asha")
+        Profile.objects.create(source=flexcube, key="1", person="C-10001")
+        Person.objects.create(number=10002)  # no connected system describes this one: not counted
     cards = {o["code"]: o for o in platform.get("/api/platform/organizations/").json()}
     assert set(cards) >= {"axis", "hdfc"}
     axis = cards["axis"]["health"]
@@ -88,15 +88,15 @@ def test_suspending_closes_the_organization_to_everyone(platform):
         staff.groups.add(Group.objects.get(name="Relationship manager"))
     bank = APIClient()
     bank.post("/t/axis/api/auth/login/", {"username": "rm.x", "password": "Strong-pass-123"})
-    assert bank.get("/t/axis/api/customers/").status_code == 200
+    assert bank.get("/t/axis/api/people/").status_code == 200
 
     assert platform.patch("/api/platform/organizations/axis/", {"status": "suspended"}).json()["status"] == "suspended"
-    assert bank.get("/t/axis/api/customers/").status_code == 403  # already signed in, still refused
+    assert bank.get("/t/axis/api/people/").status_code == 403  # already signed in, still refused
     assert APIClient().get("/api/organizations/axis/").status_code == 403
     assert PlatformEvent.objects.filter(action="org_suspended", target="axis").exists()
 
     platform.patch("/api/platform/organizations/axis/", {"status": "active"})
-    assert bank.get("/t/axis/api/customers/").status_code == 200
+    assert bank.get("/t/axis/api/people/").status_code == 200
     with schema_context("public"):
         assert Tenant.objects.get(schema_name="axis").status == "active"
 

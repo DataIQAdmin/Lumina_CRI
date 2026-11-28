@@ -15,9 +15,7 @@ from django.utils import timezone
 from accounts.roles import can
 from compliance.models import KycRecord
 from compliance.services import current_consents
-from mdm.models import GoldenField, MatchSuggestion
 from products.models import CLOSED, CREDIT_CARD, DEPOSIT, DORMANT, HOME_LOAN, LOANS, OVERDUE, SAVINGS
-from products.services import holdings_for
 
 from .models import Interaction
 
@@ -47,7 +45,46 @@ def _and(words):
     return words[0] if len(words) == 1 else f"{', '.join(words[:-1])} and {words[-1]}"
 
 
-def build_briefing(customer, user):
+class PersonSubject:
+    """What the briefing reads about a person matching built (customer ID "C-10001"), from their records and their
+    saved golden record."""
+
+    def __init__(self, person):
+        from matching.golden_store import pan_hash_of
+        from matching.models import Profile
+
+        self.person = person
+        self.profiles = list(Profile.objects.select_related("source").filter(person=person))
+        self.interactions = Interaction.objects.filter(person=person)
+        self.pan_hash = pan_hash_of(person, self.profiles)
+
+    def holdings(self):
+        from products.models import Holding
+
+        match = Q()
+        for p in self.profiles:
+            if p.source.enabled:
+                match |= Q(source_id=p.source_id, customer_ref=p.key)
+        return Holding.objects.filter(match).select_related("source") if match else Holding.objects.none()
+
+    def pending_duplicate(self):
+        from matching.models import MatchPair
+
+        ids = [p.id for p in self.profiles]
+        return MatchPair.objects.filter(Q(a_id__in=ids) | Q(b_id__in=ids), status=MatchPair.REVIEW).exists()
+
+    def disputed(self):
+        from matching.golden_store import LIVE, latest
+
+        record = latest(self.person)
+        if record is None or record.status not in LIVE:
+            return []
+        return [v.label.lower() for v in record.items.filter(field__in=["mobile", "email", "address"])
+                if not v.correction_id and any(not o["same"] for o in v.others)]
+
+
+def build_briefing(subject, user):
+    """subject: a PersonSubject."""
     today = timezone.localdate()
     amounts = can(user, "view_balances")
     alerts, points = [], []
@@ -56,7 +93,7 @@ def build_briefing(customer, user):
         alerts.append({"level": level, "title": title, "action": action, "kind": kind})
 
     # Conversations that are still open come first: the customer will bring them up.
-    open_items = list(customer.interactions.filter(state=Interaction.OPEN).order_by("created_at"))
+    open_items = list(subject.interactions.filter(state=Interaction.OPEN).order_by("created_at"))
     for item in open_items:
         if item.kind == "complaint":
             alert(BAD, f"Complaint {_raised(item.created_at)}: {item.summary[:90]}",
@@ -69,7 +106,7 @@ def build_briefing(customer, user):
             alert(WARN, f"Follow-up {when}: {item.summary[:90]}", "Check whether this call settles it.",
                   "follow_up")
 
-    holdings = [h for h in holdings_for(customer) if h.status != CLOSED]
+    holdings = [h for h in subject.holdings() if h.status != CLOSED]
     for h in holdings:
         name = h.product_name or h.get_product_type_display()
         if h.status == OVERDUE:
@@ -80,7 +117,7 @@ def build_briefing(customer, user):
             alert(WARN, f"{name} is dormant.", "Ask whether they still use it; reactivation needs fresh KYC.",
                   "dormant")
 
-    kyc = KycRecord.objects.filter(pan_hash=customer.pan_hash).first() if customer.pan_hash else None
+    kyc = KycRecord.objects.filter(pan_hash=subject.pan_hash).first() if subject.pan_hash else None
     if kyc:
         status = kyc.status(today)
         if status == "overdue":
@@ -96,23 +133,19 @@ def build_briefing(customer, user):
                      if on]
             alert(BAD, f"Compliance: {', '.join(flags)}.",
                   "Internal only. Never mention this to the customer.", "compliance")
-    elif not customer.pan_hash:
+    elif not subject.pan_hash:
         alert(WARN, "No PAN on file.", "Ask for the PAN before opening any product or changing details.", "pan")
 
-    records = list(customer.links.values_list("source_record_id", flat=True))
-    if records and MatchSuggestion.objects.filter(
-        Q(record_a_id__in=records) | Q(record_b_id__in=records), status=MatchSuggestion.PENDING
-    ).exists():
+    if subject.pending_duplicate():
         alert(WARN, "Another record may be the same person.",
               "Confirm date of birth and mobile; a data steward is reviewing the duplicate.", "duplicate")
 
-    disputed = [g.get_field_display().lower() for g in GoldenField.objects.filter(
-        customer=customer, field__in=["mobile", "email", "address"], conflicts__gt=0)]
+    disputed = subject.disputed()
     if disputed:
         alert(WARN, f"Systems disagree on the {_and(disputed)}.",
               "Confirm it with the customer before sending anything there.", "conflict")
 
-    consents = current_consents(customer.pan_hash)
+    consents = current_consents(subject.pan_hash)
     marketing = consents["marketing"].status if consents["marketing"] else "unknown"
     cross_sell = consents["cross_sell"].status if consents["cross_sell"] else "unknown"
     if marketing == "revoked" or cross_sell == "revoked":
@@ -132,7 +165,7 @@ def build_briefing(customer, user):
         if not types & LOANS and SAVINGS in types:
             points.append("No loans with the bank: pre-approved offers may apply.")
 
-    last = customer.interactions.order_by("-created_at").first()
+    last = subject.interactions.order_by("-created_at").first()
     order = {BAD: 0, WARN: 1, INFO: 2}
     alerts.sort(key=lambda a: order[a["level"]])
     return {
@@ -145,7 +178,7 @@ def build_briefing(customer, user):
             "by": last.created_by_name,
             "summary": last.summary,
         } if last else None,
-        "contacts_last_90_days": customer.interactions.filter(
+        "contacts_last_90_days": subject.interactions.filter(
             created_at__gte=timezone.now() - timedelta(days=90)).count(),
         "open_items": len(open_items),
     }

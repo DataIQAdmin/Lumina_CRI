@@ -1,4 +1,4 @@
-"""The organization administrator's screens: people and roles, trust settings, logo, and anyone's own password.
+"""The organization administrator's screens: people and roles, logo, and anyone's own password.
 
 Everything runs inside the organization's own schema, so an administrator only ever manages their own bank.
 """
@@ -21,7 +21,6 @@ from accounts.services import (
 )
 from audit.models import AuditEvent
 from audit.services import record
-from mdm.trust_settings import TrustSettingsError, get_trust_settings, update_trust_settings
 from tenants.logo import LogoError, clean_logo
 
 from .permissions import HasRole, requires
@@ -100,20 +99,6 @@ def change_password(request):
     update_session_auth_hash(request, request.user)  # stay signed in on this device
     record(request, AuditEvent.PASSWORD_CHANGED, target=request.user.username)
     return Response(status=status.HTTP_204_NO_CONTENT)
-
-
-@api_view(["GET", "PUT"])
-@permission_classes([HasRole, requires("manage_settings")])
-def trust_settings(request):
-    """GET/PUT /api/settings/trust/  {sources: {code: 0-100}, weights: {field: 0-100}}"""
-    if request.method == "PUT":
-        try:
-            changes = update_trust_settings(request.data.get("sources"), request.data.get("weights"))
-        except TrustSettingsError as exc:
-            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
-        if changes:
-            record(request, AuditEvent.SETTINGS_CHANGED, target="trust settings", changes=changes)
-    return Response(get_trust_settings())
 
 
 @api_view(["PUT"])

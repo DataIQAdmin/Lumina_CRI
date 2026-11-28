@@ -38,7 +38,7 @@ export function ConversationsTab({
   setFormOpen,
   onChanged,
 }: {
-  customerId: number
+  customerId: string
   version: number
   formOpen: boolean
   setFormOpen: (open: boolean) => void
@@ -161,7 +161,7 @@ function TimelineItem({ item, onClosed }: { item: Interaction; onClosed: () => v
   )
 }
 
-function LogForm({ customerId, onDone, onSaved }: { customerId: number; onDone: () => void; onSaved: () => void }) {
+function LogForm({ customerId, onDone, onSaved }: { customerId: string; onDone: () => void; onSaved: () => void }) {
   const toast = useToast()
   const [form, setForm] = useState<NewInteraction>({
     channel: 'call',

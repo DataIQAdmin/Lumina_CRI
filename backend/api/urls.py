@@ -6,10 +6,7 @@ from . import (admin_views, connector_views, ingest_views, interaction_views, ma
 
 router = DefaultRouter()
 router.register("sources", views.SourceViewSet, basename="source")
-router.register("customers", views.CustomerViewSet, basename="customer")
-router.register("suggestions", views.MatchSuggestionViewSet, basename="suggestion")
 router.register("audit", views.AuditEventViewSet, basename="audit")
-router.register("corrections", views.FieldCorrectionViewSet, basename="correction")
 router.register("users", admin_views.UserViewSet, basename="user")
 
 urlpatterns = [
@@ -24,7 +21,19 @@ urlpatterns = [
     path("raw/<slug:code>/values/", raw_views.unique_values),
     path("raw/<slug:code>/profile/", raw_views.profile),
     path("mapping/<slug:code>/", mapping_views.mapping),
+    path("customers/breakdown/", views.breakdown),
     path("people/", match_views.people),
+    path("people/export/", match_views.people_export),
+    path("people/review/", match_views.review_queue),
+    path("people/quality/", match_views.quality_summary),
+    path("people/corrections/", match_views.pending_corrections),
+    path("people/corrections/<int:pk>/approve/", match_views.decide_correction, {"approve": True}),
+    path("people/corrections/<int:pk>/reject/", match_views.decide_correction, {"approve": False}),
+    path("people/<str:person>/corrections/", match_views.corrections),
+    path("people/<str:person>/interactions/", match_views.person_interactions),
+    path("people/<str:person>/briefing/", match_views.person_briefing),
+    path("people/<str:person>/consent/", match_views.person_consent),
+    path("people/<str:person>/reveal/", match_views.person_reveal),
     path("people/<str:person>/", match_views.person),
     path("people/<str:person>/approve/", match_views.approve),
     path("people/<str:person>/keep-apart/", match_views.keep_apart),
@@ -46,8 +55,6 @@ urlpatterns = [
     path("silver/<slug:code>/", rule_views.silver_tables),
     path("silver/<slug:code>/rows/", rule_views.silver_rows),
     path("pipeline/", rule_views.pipeline),
-    path("customers/<int:pk>/interactions/", interaction_views.customer_interactions),
-    path("customers/<int:pk>/briefing/", interaction_views.customer_briefing),
     path("interactions/open/", interaction_views.open_items),
     path("interactions/<int:pk>/close/", interaction_views.close),
     path("auth/csrf/", views.csrf),
@@ -55,14 +62,12 @@ urlpatterns = [
     path("auth/logout/", views.logout_view),
     path("auth/me/", views.me),
     path("auth/change-password/", admin_views.change_password),
-    path("settings/trust/", admin_views.trust_settings),
     path("settings/matching/", match_views.settings_view),
     path("settings/logo/", admin_views.organization_logo),
     path("connectors/catalog/", connector_views.catalog),
     path("connectors/", connector_views.create_connector),
     path("connectors/<slug:code>/", connector_views.update_connector),
     path("connectors/<slug:code>/test/", connector_views.test_connector),
-    path("connectors/<slug:code>/trust/", connector_views.field_trust),
     path("connectors/<slug:code>/discover/", connector_views.discover),
     path("connectors/<slug:code>/mapping/", connector_views.save_mapping),
     path("connectors/<slug:code>/accounts-mapping/", connector_views.save_accounts_mapping),
@@ -78,8 +83,5 @@ urlpatterns = [
     path("connectors/<slug:code>/api-key/", connector_views.create_api_key),
     # Push API: a bank system sends records with its connector's API key (no sign-in session).
     path("ingest/<slug:code>/", ingest_views.ingest),
-    path("overview/", views.overview),
-    path("reference/", views.reference),
-    path("compliance/", views.compliance_queue),
     path("", include(router.urls)),
 ]

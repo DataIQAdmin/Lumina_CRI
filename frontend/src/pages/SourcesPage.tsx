@@ -85,7 +85,7 @@ export function SourcesPage() {
                       <td data-label="Tables checked" className="num">{p ? n(p.tables) : '—'}</td>
                       <td data-label="Last checked" className="muted">{p?.read_at ? formatRelative(p.read_at) : 'Never'}</td>
                       <td>
-                        <span className={`lx-pill is-${s.enabled ? 'ok' : 'warn'}`}>{s.enabled ? 'Connected' : 'Switched off'}</span>
+                        <SyncStatus source={s} readAt={p?.read_at} />
                       </td>
                     </tr>
                   )
@@ -143,7 +143,7 @@ function SourceDialog({ source, canRead, onClose }: { source: Source; canRead: b
   return (
     <Dialog
       title={source.name}
-      subtitle={`${source.connector_label} · ${source.enabled ? 'Connected' : 'Switched off'}`}
+      subtitle={`${source.connector_label} · ${syncStatus(source, done.map((t) => t.read_at).sort().at(-1)).text}`}
       onClose={onClose}
       size="lg"
       footer={
@@ -196,5 +196,33 @@ function SourceDialog({ source, canRead, onClose }: { source: Source; canRead: b
         })}
       </div>
     </Dialog>
+  )
+}
+
+// How Lumina last read a source. A sync run wins (it says whether reading worked); otherwise the last time its
+// tables were checked into the raw layer, which is what profiling, rules and matching use. Not a live check.
+function syncStatus(s: Source, readAt?: string | null): { text: string; tone: 'ok' | 'warn' | 'bad' | 'plain'; title: string } {
+  const run = s.last_run
+  if (!s.enabled) return { text: 'Switched off', tone: 'warn', title: 'This source is not read.' }
+  const read = readAt ? new Date(readAt).getTime() : 0
+  if (run && new Date(run.at).getTime() >= read) {
+    const when = formatRelative(run.at)
+    return run.status === 'ok'
+      ? { text: `Last sync OK · ${when}`, tone: 'ok', title: `${n(run.fetched)} rows read ${when}.` }
+      : { text: `Last sync failed · ${when}`, tone: 'bad', title: run.error || 'The last sync failed.' }
+  }
+  if (readAt) {
+    const when = formatRelative(readAt)
+    return { text: `Tables read · ${when}`, tone: 'ok', title: `Its tables were read into Lumina ${when}.` }
+  }
+  return { text: 'Not read yet', tone: 'plain', title: 'Nothing has been read from this source yet.' }
+}
+
+function SyncStatus({ source, readAt }: { source: Source; readAt?: string | null }) {
+  const x = syncStatus(source, readAt)
+  return (
+    <span className={`lx-pill is-${x.tone}`} title={x.title}>
+      {x.text}
+    </span>
   )
 }

@@ -106,6 +106,7 @@ def score_all(now=None):
     now = now or timezone.now()
     settings = current()
     profiles = list(Profile.objects.select_related("source"))
+    was = {p.id: (p.trust, p.parts, p.holds, p.band) for p in profiles}
     people = defaultdict(list)
     for p in profiles:
         people[p.person].append(p)
@@ -117,7 +118,8 @@ def score_all(now=None):
         family = [q for q in people[p.person] if q.id != p.id]
         p.trust, p.parts, p.holds = score_profile(p, family, pending[p.id], now, settings["weights"])
         p.band = band_of(p.trust, p.holds, settings["bands"])
-    Profile.objects.bulk_update(profiles, ["trust", "parts", "holds", "band"], batch_size=500)
+    changed = [p for p in profiles if (p.trust, p.parts, p.holds, p.band) != was[p.id]]
+    Profile.objects.bulk_update(changed, ["trust", "parts", "holds", "band"], batch_size=1000)
 
 
 def person_score(profiles, bands=None):

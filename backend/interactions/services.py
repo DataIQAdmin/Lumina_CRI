@@ -29,7 +29,8 @@ def mask_numbers(text):
     return _PAN.sub("[PAN hidden]", text)
 
 
-def log_interaction(customer, user, channel, kind, summary, outcome, inbound=True, follow_up_on=None):
+def log_interaction(person, user, channel, kind, summary, outcome, inbound=True, follow_up_on=None):
+    """person: the customer ID matching built ("C-10001")."""
     if channel not in dict(CHANNELS):
         raise InteractionError("Choose how the customer was contacted.")
     if kind not in dict(KINDS):
@@ -53,7 +54,7 @@ def log_interaction(customer, user, channel, kind, summary, outcome, inbound=Tru
     # Something is left to do unless the conversation ended resolved.
     still_open = outcome != "resolved"
     return Interaction.objects.create(
-        customer=customer, channel=channel, kind=kind, summary=summary, outcome=outcome,
+        person=person, channel=channel, kind=kind, summary=summary, outcome=outcome,
         inbound=bool(inbound), follow_up_on=follow_up_on or None,
         state=Interaction.OPEN if still_open else Interaction.CLOSED,
         created_by=user, created_by_name=user.get_username(),

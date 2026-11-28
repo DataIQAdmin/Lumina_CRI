@@ -8,7 +8,7 @@ import { useCan } from '../auth/AuthContext'
 import { ConnectorFields } from '../components/ConnectorFields'
 import { ConnectorLogo } from '../components/ConnectorLogo'
 import { DeleteConnectorCard } from '../components/DeleteConnectorCard'
-import { FieldTrustStep } from '../components/FieldTrustStep'
+import { SourceSwitchCard } from '../components/SourceSwitchCard'
 import { UploadedFilesCard } from '../components/UploadedFilesCard'
 import { Icon } from '../components/Icon'
 import { Loader, LoaderRow } from '../components/Loader'
@@ -115,11 +115,13 @@ export function ConnectorSetupPage() {
           <Card title="Built-in demo connector">
             <p className="muted">This demo connector reads Lumina&apos;s sample data and cannot be reconfigured.</p>
           </Card>
+          <SourceSwitchCard source={s} onChanged={source.reload} />
           <DeleteConnectorCard source={s} onChanged={source.reload} />
         </>
       ) : (
         <>
           <SetupSteps source={s} type={type} onChanged={source.reload} />
+          <SourceSwitchCard source={s} onChanged={source.reload} />
           <DeleteConnectorCard source={s} onChanged={source.reload} />
         </>
       )}
@@ -141,8 +143,7 @@ function SetupSteps({ source, type, onChanged }: { source: Source; type: Connect
     return (
       <>
         <ApiKeyStep source={source} onChanged={onChanged} />
-        <FieldTrustStep source={source} title={<StepTitle n={2} text="Trust" />} onChanged={onChanged} />
-        <SyncStep source={source} onChanged={onChanged} push n={3} />
+        <SyncStep source={source} onChanged={onChanged} push n={2} />
       </>
     )
   }
@@ -167,12 +168,7 @@ function SetupSteps({ source, type, onChanged }: { source: Source; type: Connect
             <CustomerTablesCard source={source} type={type} onChanged={onChanged} />
           )}
           {type.type !== 'file_upload' && <AccountsStep source={source} type={type} onChanged={onChanged} />}
-          <FieldTrustStep
-            source={source}
-            title={<StepTitle n={type.type === 'file_upload' ? 3 : 4} text="Trust" />}
-            onChanged={onChanged}
-          />
-          <SyncStep source={source} onChanged={onChanged} n={type.type === 'file_upload' ? 4 : 5} />
+          <SyncStep source={source} onChanged={onChanged} n={type.type === 'file_upload' ? 3 : 4} />
         </>
       )}
     </>

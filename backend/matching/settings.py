@@ -9,8 +9,12 @@ from sources.models import Source
 from .score import POINTS, LABELS
 
 RULES = ["uniqueness", "recency", "completeness", "consistency", "accuracy"]
-GOLDEN_FIELDS = ["name", "dob", "gender", "pan", "aadhaar", "mobile", "email", "address"]
-GOLDEN_LABELS = {**LABELS, "gender": "Gender", "address": "Address (with city, state and pincode)"}
+GOLDEN_FIELDS = ["name", "dob", "gender", "pan", "aadhaar", "mobile", "email", "address", "father_name", "ckyc",
+                 "perm_address", "country", "residency", "occupation", "income"]
+GOLDEN_LABELS = {**LABELS, "gender": "Gender", "address": "Address (with city, state and pincode)",
+                 "father_name": "Father's name", "ckyc": "CKYC number", "perm_address": "Permanent address",
+                 "country": "Country of residence", "residency": "Residency status", "occupation": "Occupation",
+                 "income": "Income"}
 DEFAULTS = {
     "weights": {r: 20 for r in RULES},  # percent, adding up to 100
     "bands": {"high": 90, "good": 75, "review": 50},  # lowest score of each band; below review is Low
@@ -18,8 +22,15 @@ DEFAULTS = {
     "auto": 80,
     "review": 50,
     "source_order": [],  # source codes, first comes first; sources not listed follow by trust
+    # A golden record goes to the steward review queue when any data quality dimension scores below this.
+    "quality_min": 70,
     "field_rules": {"name": "order", "dob": "order", "gender": "order", "pan": "order", "aadhaar": "order",
-                    "mobile": "recent", "email": "recent", "address": "recent"},
+                    "mobile": "recent", "email": "recent", "address": "recent", "father_name": "order",
+                    "ckyc": "order", "perm_address": "recent", "country": "recent", "residency": "recent",
+                    "occupation": "recent", "income": "recent"},
+    # {field: source code}: that source's value wins for the field whenever it has one, before the field's rule.
+    # For example the app for email, core banking for PAN. Fields not listed follow their rule.
+    "field_source": {},
 }
 
 
@@ -77,9 +88,24 @@ def clean(data):
     if any(c not in codes for c in order) or len(set(order)) != len(order):
         raise SettingsError("The source order lists an unknown source, or one twice.")
     out["source_order"] = order
+    if "quality_min" in data:  # a screen saved before the review queue existed keeps the default
+        out["quality_min"] = _whole(data.get("quality_min"), "The lowest data quality score", 1, 100)
     rules = data.get("field_rules") or {}
     for field in GOLDEN_FIELDS:
+        if field not in rules:  # a screen saved before this field existed: keep its default
+            continue
         if rules.get(field) not in ("order", "recent"):
             raise SettingsError(f"Say how {GOLDEN_LABELS[field]} is chosen: source order or most recent.")
         out["field_rules"][field] = rules[field]
+    preferred = data.get("field_source") or {}
+    if not isinstance(preferred, dict):
+        raise SettingsError("The preferred sources must be a list of field and source.")
+    for field, code in preferred.items():
+        if not code:  # no preference: the field follows its rule
+            continue
+        if field not in GOLDEN_FIELDS:
+            raise SettingsError(f"{field} is not a golden record field.")
+        if code not in codes:
+            raise SettingsError(f"The preferred source for {GOLDEN_LABELS[field]} is not a known source.")
+        out["field_source"][field] = code
     return out

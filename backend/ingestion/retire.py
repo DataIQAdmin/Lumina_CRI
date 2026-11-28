@@ -2,8 +2,8 @@
 Salesforce export, branch files) when a bank should see only its real systems (DEMO_SOURCES=off).
 
 Runs inside the current organization's schema. Removes the sources, everything read from them, and the
-customers that no other system describes (with their conversations and corrections, which described data
-that is gone). Customers another system still describes stay, rebuilt from what is left. Safe to run again.
+people (customer IDs) that no other system describes (with their conversations and corrections, which described data
+that is gone). People another system still describes stay, rebuilt on the next matching run. Safe to run again.
 """
 
 from dataclasses import dataclass
@@ -29,60 +29,41 @@ def demo_sources():
     return Source.objects.filter(connector_type__in=DEMO_TYPES)
 
 
-def _only_these_customers(sources):
-    """Customers that no other source describes (switched on or off): they go with these sources."""
-    from mdm.models import Customer
-    from sources.models import Source
-
-    others = Source.objects.exclude(id__in=[s.id for s in sources])
-    described = Customer.objects.filter(links__source_record__source__in=others).values("id")
-    return Customer.objects.exclude(id__in=described)
-
-
 def plan(sources=None):
     """What remove_sources() would remove, without changing anything. Default: the demo sources."""
     from ingestion.models import SourceRecord
-    from interactions.models import Interaction
-    from mdm.models import FieldCorrection
+    from matching.removal import counts, doomed
     from products.models import Holding
 
     sources = list(demo_sources() if sources is None else sources)
-    customers = _only_these_customers(sources)
+    _, people = doomed(sources)
+    found = counts(people)
     return RetireResult(
         sources=len(sources),
         records=SourceRecord.objects.filter(source__in=sources).count(),
         products=Holding.objects.filter(source__in=sources).count(),
-        customers_removed=customers.count(),
-        corrections_removed=FieldCorrection.objects.filter(customer__in=customers).count(),
-        conversations_removed=Interaction.objects.filter(customer__in=customers).count(),
+        customers_removed=len(people),
+        corrections_removed=found["corrections"],
+        conversations_removed=found["conversations"],
     )
 
 
 @transaction.atomic
 def remove_sources(sources):
-    """Delete these sources, everything read from them and the customers only they described, then rebuild."""
+    """Delete these sources, everything read from them and the people only they described. The people other
+    sources still describe are rebuilt on the next matching run."""
     from ingestion.models import RawRecord, SourceRecord
-    from interactions.models import Interaction
-    from mdm.models import Customer, FieldCorrection, GoldenField
-    from mdm.services import build_customers
+    from matching.removal import doomed, forget
 
     sources = list(sources)
     result = plan(sources)
     if not sources:
         return result
-    customers = list(_only_these_customers(sources).values_list("id", flat=True))
-
-    GoldenField.objects.filter(source__in=sources).delete()  # rebuilt below from the remaining sources
-    SourceRecord.objects.filter(source__in=sources).delete()  # their customer links and match suggestions go too
+    forget(*doomed(sources))
+    SourceRecord.objects.filter(source__in=sources).delete()
     RawRecord.objects.filter(source__in=sources).delete()
     for source in sources:
-        source.delete()  # products, sync history, uploads and stored secrets go with it
-
-    FieldCorrection.objects.filter(customer_id__in=customers).delete()
-    Interaction.objects.filter(customer_id__in=customers).delete()
-    Customer.objects.filter(id__in=customers).delete()
-
-    build_customers()
+        source.delete()  # products, sync history, uploads, raw tables and stored secrets go with it
     return result
 
 

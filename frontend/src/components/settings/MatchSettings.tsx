@@ -77,7 +77,7 @@ export function MatchSettings() {
           </div>
           {edit && (
             <div className="row">
-              <button type="button" className="btn" disabled={busy} onClick={() => setDraft({ ...d.defaults, source_order: [] })}>
+              <button type="button" className="btn" disabled={busy} onClick={() => setDraft({ ...d.defaults, source_order: [], field_source: {} })}>
                 Reset to defaults
               </button>
               {dirty && (
@@ -127,19 +127,42 @@ export function MatchSettings() {
           <div className="hm-h">
             <h2>How each field is chosen</h2>
           </div>
+          <p className="muted text-sm st-note">A preferred source wins its field whenever it has a value; otherwise the rule decides.</p>
           <div className="st-rows">
             {d.golden_fields.map((f) => (
               <div key={f.key} className="st-row">
                 <span>{f.label}</span>
-                <Seg
-                  label={`How ${f.label} is chosen`}
-                  value={s.field_rules[f.key]}
-                  onChange={(v) => edit && set({ field_rules: { ...s.field_rules, [f.key]: v } })}
-                  options={[
-                    { value: 'order', label: 'Source order' },
-                    { value: 'recent', label: 'Most recent' },
-                  ]}
-                />
+                <span className="row">
+                  <select
+                    className="input"
+                    aria-label={`Preferred source for ${f.label}`}
+                    title="A preferred source wins this field whenever it has a value"
+                    disabled={!edit}
+                    value={s.field_source?.[f.key] ?? ''}
+                    onChange={(e) => {
+                      const next = { ...(s.field_source ?? {}) }
+                      if (e.target.value) next[f.key] = e.target.value
+                      else delete next[f.key]
+                      set({ field_source: next })
+                    }}
+                  >
+                    <option value="">No preferred source</option>
+                    {d.sources.map((x) => (
+                      <option key={x.code} value={x.code}>
+                        Prefer {x.name}
+                      </option>
+                    ))}
+                  </select>
+                  <Seg
+                    label={`How ${f.label} is chosen`}
+                    value={s.field_rules[f.key]}
+                    onChange={(v) => edit && set({ field_rules: { ...s.field_rules, [f.key]: v } })}
+                    options={[
+                      { value: 'order', label: 'Source order' },
+                      { value: 'recent', label: 'Most recent' },
+                    ]}
+                  />
+                </span>
               </div>
             ))}
           </div>

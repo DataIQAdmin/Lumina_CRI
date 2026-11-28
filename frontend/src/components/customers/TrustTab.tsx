@@ -10,6 +10,7 @@ import { Icon } from '../Icon'
 import { Loader } from '../Loader'
 import { n, Pill } from '../Lx'
 import { ErrorAlert } from '../ui'
+import { DIMENSIONS, QualityBars } from './Quality'
 
 const BANDS: { band: TrustBand; label: string; range: string; tone: 'ok' | 'warn' | 'bad' | 'plain' }[] = [
   { band: 'High', label: 'High', range: '90–100', tone: 'ok' },
@@ -34,9 +35,10 @@ export function TrustTab() {
   const [band, setBand] = useState('')
   const [q, setQ] = useState('')
   const [page, setPage] = useState(1)
+  const [dim, setDim] = useState('') // show only people below the quality floor on this dimension
   const navigate = useNavigate()
   const open = (person: string) => navigate(`/customers/${encodeURIComponent(person)}`)
-  const data = useApi(() => api.people(band, q.trim(), page), [band, q, page])
+  const data = useApi(() => api.people(band, q.trim(), page, dim), [band, q, page, dim])
   const d = data.data
   const pages = d ? Math.max(1, Math.ceil(d.count / d.page_size)) : 1
   const pick = (b: string) => {
@@ -74,6 +76,25 @@ export function TrustTab() {
               </button>
             )}
           </span>
+          <label className="qx-filters text-sm">
+            Low on
+            <select
+              aria-label="Show people low on a data quality dimension"
+              value={dim}
+              onChange={(e) => {
+                setDim(e.target.value)
+                setPage(1)
+              }}
+            >
+              <option value="">Any quality</option>
+              <option value="overall">Overall quality</option>
+              {DIMENSIONS.map((d) => (
+                <option key={d.key} value={d.key}>
+                  {d.label}
+                </option>
+              ))}
+            </select>
+          </label>
           <label className="lx-search">
             <Icon name="search" size={15} />
             <input
@@ -93,6 +114,7 @@ export function TrustTab() {
               <tr>
                 <th>Person</th>
                 <th style={{ width: 190 }}>Trust score</th>
+                <th>Data quality</th>
                 <th>Found in</th>
                 <th>Holds it back</th>
                 <th aria-label="Open" />
@@ -116,6 +138,9 @@ export function TrustTab() {
                       <Pill tone={toneOf(x.band)}>{x.band}</Pill>
                     </span>
                   </td>
+                  <td data-label="Data quality">
+                    <QualityBars dq={x.dq} floor={d.quality_min} />
+                  </td>
                   <td data-label="Found in">
                     <span className="tr-chips">
                       {x.sources.map((s) => (
@@ -133,7 +158,7 @@ export function TrustTab() {
               ))}
               {d.results.length === 0 && (
                 <tr>
-                  <td colSpan={5} className="muted sx-empty">
+                  <td colSpan={6} className="muted sx-empty">
                     No person matches.
                   </td>
                 </tr>

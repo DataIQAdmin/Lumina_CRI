@@ -20,3 +20,5 @@ Thumbs.db
 # Django collectstatic output
 backend/staticfiles/
 pushing-command.txt
+Lumina_Status.xlsx
+MANUAL_TEST.md

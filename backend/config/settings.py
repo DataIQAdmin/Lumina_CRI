@@ -64,7 +64,6 @@ TENANT_APPS = [
     'django.contrib.admin',
     'sources',
     'ingestion',
-    'mdm',
     'matching',
     'api',
     'accounts',

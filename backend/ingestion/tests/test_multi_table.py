@@ -10,7 +10,8 @@ from django.db import connection
 from rest_framework.test import APIClient
 
 from ingestion.models import SourceRecord
-from mdm.models import Customer
+from matching.models import Profile
+from sources.models import Source
 
 
 @pytest.fixture
@@ -56,8 +57,7 @@ def connected(bank_db):
 
 
 def names():
-    return sorted(Customer.objects.visible().filter(golden_fields__field="name")
-                  .values_list("golden_fields__value", flat=True))
+    return sorted(SourceRecord.objects.filter(active=True).values_list("name", flat=True))
 
 
 def test_every_table_is_read_and_the_same_id_stays_two_people(connected):
@@ -67,14 +67,14 @@ def test_every_table_is_read_and_the_same_id_stays_two_people(connected):
     assert ids == {"C1": "main", "C2": "main", "t2:C1": "t2"}
 
 
-def test_suspend_and_resume_a_table_keeps_customer_ids(connected):
+def test_suspend_and_resume_a_table_keeps_its_rows(connected):
     admin, code, _ = connected
-    meera = Customer.objects.visible().get(golden_fields__value="Meera Pillai").id
     out = admin.post(f"/api/connectors/{code}/tables/status/", {"keys": ["t2"], "status": "suspended"}, format="json")
     assert out.status_code == 200 and out.json()["changed"] == 1
-    assert names() == ["Asha Rao", "Vikram Shetty"] and Customer.objects.filter(id=meera).exists()
+    assert names() == ["Asha Rao", "Vikram Shetty"]
+    assert SourceRecord.objects.filter(name="Meera Pillai", active=False).exists()  # kept, switched off
     admin.post(f"/api/connectors/{code}/tables/status/", {"keys": ["t2"], "status": "active"}, format="json")
-    assert Customer.objects.visible().get(golden_fields__value="Meera Pillai").id == meera
+    assert SourceRecord.objects.get(name="Meera Pillai").active
 
 
 def test_suspending_the_main_table_also_covers_rows_saved_before_tables_existed(connected):
@@ -86,6 +86,7 @@ def test_suspending_the_main_table_also_covers_rows_saved_before_tables_existed(
 
 def test_remove_an_added_table_after_seeing_what_goes(connected):
     admin, code, _ = connected
+    Profile.objects.create(source=Source.objects.get(code=code), key="t2:C1", person="C-10001")  # Meera, matched
     preview = admin.get(f"/api/connectors/{code}/tables/remove/?keys=t2").json()
     assert preview == {"tables": 1, "records": 1, "customers": 1, "conversations": 0, "corrections": 0}
     assert admin.post(f"/api/connectors/{code}/tables/remove/", {"keys": ["t2"]}, format="json").status_code == 400
@@ -134,7 +135,6 @@ def _run(schema, cfg, sql):
 def test_rows_the_database_no_longer_sends_are_switched_off_and_come_back(connected, bank_db):
     admin, code, schema = connected
     _, cfg = bank_db
-    vikram = Customer.objects.visible().get(golden_fields__value="Vikram Shetty").id
     _run(schema, cfg, "DELETE FROM {s}.retail WHERE cust_id = 'C2'")
     synced = admin.post(f"/api/sources/{code}/sync/").json()
     assert synced["retired"] == 1
@@ -142,7 +142,7 @@ def test_rows_the_database_no_longer_sends_are_switched_off_and_come_back(connec
     assert names() == ["Asha Rao", "Meera Pillai"]
     _run(schema, cfg, "INSERT INTO {s}.retail VALUES ('C2', 'Vikram Shetty', '9000000202')")
     assert admin.post(f"/api/sources/{code}/sync/").json()["retired"] == 0
-    assert Customer.objects.visible().get(golden_fields__value="Vikram Shetty").id == vikram  # same customer
+    assert SourceRecord.objects.get(source__code=code, source_record_id="C2").active  # same row, back on
 
 
 def test_new_ids_for_the_same_people_leave_no_duplicates(connected, bank_db):

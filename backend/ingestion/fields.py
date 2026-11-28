@@ -20,12 +20,23 @@ FIELDS = [
     {"key": "pan", "label": "PAN", "group": "Identity", "needed": True, "about": "Permanent Account Number."},
     {"key": "aadhaar", "label": "Aadhaar", "group": "Identity", "needed": True, "about": "Aadhaar number or reference."},
     {"key": "gender", "label": "Gender", "group": "Identity", "needed": False, "about": ""},
+    {"key": "father_name", "label": "Father's name", "group": "Identity", "needed": False, "about": ""},
+    {"key": "ckyc", "label": "CKYC number", "group": "Identity", "needed": False,
+     "about": "Central KYC registry number (14 digits)."},
     {"key": "mobile", "label": "Mobile", "group": "Contact", "needed": True, "about": "Main mobile number."},
     {"key": "email", "label": "Email", "group": "Contact", "needed": True, "about": "Main email address."},
     {"key": "address", "label": "Address", "group": "Address", "needed": True, "about": "First line of the address."},
     {"key": "city", "label": "City", "group": "Address", "needed": False, "about": ""},
     {"key": "state", "label": "State", "group": "Address", "needed": False, "about": ""},
     {"key": "pincode", "label": "Pincode", "group": "Address", "needed": False, "about": ""},
+    {"key": "perm_address", "label": "Permanent address", "group": "Address", "needed": False,
+     "about": "Permanent address, when the system keeps it apart from the current one."},
+    {"key": "country", "label": "Country of residence", "group": "Residency", "needed": False,
+     "about": "Any spelling: UAE, U.A.E. and United Arab Emirates are the same."},
+    {"key": "residency", "label": "Residency status", "group": "Residency", "needed": False,
+     "about": "Resident, NRI or Foreign national, in the system's own codes."},
+    {"key": "occupation", "label": "Occupation", "group": "Profile", "needed": False, "about": ""},
+    {"key": "income", "label": "Income", "group": "Profile", "needed": False, "about": "Annual income or income band."},
 ]
 KEYS = [f["key"] for f in FIELDS]
 
@@ -47,6 +58,13 @@ HINTS = {
     "city": ["city", "town"],
     "state": ["state"],
     "pincode": ["pincode", "pin", "zip", "zipcode", "postalcode", "postcode"],
+    "father_name": ["fathername", "fathersname", "father"],
+    "ckyc": ["ckyc", "ckycnumber", "ckycno", "ckycid", "kycnumber"],
+    "perm_address": ["permanentaddress", "permaddress", "permanentaddressline1", "paddress"],
+    "country": ["country", "countryofresidence", "residencecountry", "countryname"],
+    "residency": ["residency", "residencystatus", "residentstatus", "nristatus", "residenttype"],
+    "occupation": ["occupation", "profession", "employmenttype"],
+    "income": ["income", "annualincome", "incomeband", "grossincome"],
 }
 
 
@@ -70,3 +88,9 @@ def suggest(columns):
             found[field] = best[1]
             used.add(best[1])
     return found
+
+# The standard fields a connector's mapping can fill on a synced record (ingestion/sync.py), in display order.
+STANDARD_FIELDS = [
+    "name", "father_name", "dob", "gender", "pan", "aadhaar", "ckyc",
+    "mobile", "email", "address", "perm_address", "occupation", "income", "country", "residency",
+]

@@ -105,6 +105,23 @@ export function CustomersPage() {
         </button>
       </div>
 
+      {(d.unmapped?.length ?? 0) > 0 && (
+        <div className="notice" role="note">
+          <Icon name="alert" size={15} />{' '}
+          {d.unmapped!.length === 1 ? '1 source is' : `${d.unmapped!.length} sources are`} left out of matching because
+          {d.unmapped!.length === 1 ? ' it has' : ' they have'} no field mapping:{' '}
+          {d.unmapped!.map((x, i) => (
+            <span key={x.code}>
+              {i > 0 && ', '}
+              <Link to={`/field-mapping?source=${x.code}`} className="link">
+                {x.name}
+              </Link>
+            </span>
+          ))}
+          . Map their fields, then run matching again.
+        </div>
+      )}
+
       {s.profiles === 0 ? (
         <section className="card">
           <EmptyState icon="customers" title="Nothing matched yet">

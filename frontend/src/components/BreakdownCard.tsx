@@ -10,7 +10,14 @@ export const FILTER_KEYS = ['score', 'kyc', 'country', 'residency', 'risk', 'sou
 export type Filters = Partial<Record<(typeof FILTER_KEYS)[number], string[]>>
 
 // Trust bands keep their meaning in colour (and always carry their label); every other fact is one series.
-const SCORE_TONE: Record<string, string> = { high: 'is-high', medium: 'is-medium', low: 'is-low', none: 'is-none' }
+const SCORE_TONE: Record<string, string> = {
+  high: 'is-high',
+  good: 'is-high',
+  medium: 'is-medium',
+  review: 'is-medium',
+  low: 'is-low',
+  none: 'is-none',
+}
 
 function labelOf(data: CustomerBreakdown, key: string, value: string) {
   return data.options[key]?.find((o) => o.key === value)?.label ?? (value === 'unknown' ? 'Not known' : value)
@@ -24,7 +31,9 @@ export function BreakdownCard({
   filters,
   onBy,
   onFilters,
+  description = 'How your customers split. Click a bar to show only that group in the list below.',
 }: {
+  description?: string
   data: CustomerBreakdown | null
   error: string | null
   filters: Filters
@@ -64,7 +73,7 @@ export function BreakdownCard({
   return (
     <Card
       title="Customer breakdown"
-      description="How your customers split. Click a bar to show only that group in the list below."
+      description={description}
       actions={
         <label className="bd-by">
           <span className="text-sm muted">Break down by</span>

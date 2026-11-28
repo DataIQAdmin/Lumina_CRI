@@ -10,7 +10,6 @@ class Migration(migrations.Migration):
     initial = True
 
     dependencies = [
-        ('mdm', '0006_customer_pan_hash'),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
     ]
 
@@ -32,7 +31,6 @@ class Migration(migrations.Migration):
                 ('closed_by_name', models.CharField(blank=True, max_length=150)),
                 ('closing_note', models.CharField(blank=True, max_length=300)),
                 ('created_by', models.ForeignKey(null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='+', to=settings.AUTH_USER_MODEL)),
-                ('customer', models.ForeignKey(on_delete=django.db.models.deletion.PROTECT, related_name='interactions', to='mdm.customer')),
             ],
             options={
                 'ordering': ['-created_at', '-id'],

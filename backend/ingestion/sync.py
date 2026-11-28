@@ -169,6 +169,9 @@ def _store(source, connector, rows):
         if source.connector_type == "file_upload":
             # Rows only suspended files hold are kept but switched off, so resuming brings back the same customer.
             SourceRecord.objects.filter(source=source).exclude(source_record_id__in=seen).update(active=False)
+        from .sync_raw import store as store_raw
+
+        store_raw(source, connector, rows)  # the raw layer, for rules, mapping and matching
         source.last_synced_at = timezone.now()
         source.save(update_fields=["last_synced_at"])
     return result

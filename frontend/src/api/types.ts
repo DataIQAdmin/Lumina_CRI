@@ -38,6 +38,7 @@ export type Capability =
   | 'view_compliance'
   | 'record_consent'
   | 'export'
+  | 'view_breakdown'
   | 'view_audit'
   | 'manage_users'
   | 'manage_settings'
@@ -735,6 +736,7 @@ export interface MatchSummary {
   }
   ran_at: string | null
   ran_by: string
+  unmapped?: { code: string; name: string }[] // switched on, but no field mapping: left out of matching
   points: Record<string, number>
   auto: number
   review: number
@@ -786,6 +788,46 @@ export interface PersonRow {
   holds: string[]
   sources: { source: string; key: string; score: number | null; band: TrustBand | '' }[]
   approved?: boolean
+  quality?: number | null // overall data quality of the golden record, 0-100
+  dq?: Partial<Record<QualityDimension, number | null>>
+}
+
+export type QualityDimension = 'completeness' | 'validity' | 'accuracy' | 'consistency' | 'uniqueness' | 'integrity'
+
+export interface GoldenVersion {
+  version: number
+  status: 'draft' | 'approved' | 'stale' | 'superseded' | 'retired'
+  built_at: string
+  approved_by: string
+  approved_at: string | null
+  changed: string[]
+  quality: number | null
+}
+
+// The data quality dashboard (backend api/match_views.py quality_summary)
+export interface QualitySummary {
+  records: number
+  quality_min: number
+  dimensions: { key: QualityDimension | 'overall'; average: number | null; scored: number; below: number }[]
+  fields: { field: string; label: string; missing: number; unconfirmed: number; disagree: number; conflicts: number }[]
+}
+
+// The six data quality dimensions of a golden record, 0-100 (null: nothing to judge by). backend matching/quality.py
+export interface GoldenQuality {
+  completeness: number | null
+  validity: number | null
+  accuracy: number | null
+  consistency: number | null
+  uniqueness: number | null
+  integrity: number | null
+  overall: number | null
+  detail: {
+    missing: string[]
+    rows: { total: number; clean: number }
+    unconfirmed: string[]
+    disagree: string[]
+    conflicts: string[]
+  }
 }
 
 export interface PeoplePage {
@@ -796,6 +838,7 @@ export interface PeoplePage {
   page_size: number
   average: number | null
   results: PersonRow[]
+  quality_min?: number
 }
 
 export interface TrustPart {
@@ -814,8 +857,10 @@ export interface GoldenValue {
   others: { record: { id: number; source: string; key: string }; value: string; why: string; same: boolean }[]
 }
 
-export interface PersonDetail extends PersonRow {
+export interface PersonDetail extends Omit<PersonRow, 'dq'> {
   golden: GoldenValue[]
+  dq?: GoldenQuality
+  versions?: GoldenVersion[]
   approval: { by: string; at: string; current: boolean } | null
   can_decide: boolean
   weights?: Record<string, number>
@@ -842,6 +887,44 @@ export interface MatchSettingsValues {
   review: number
   source_order: string[]
   field_rules: Record<string, 'order' | 'recent'>
+  field_source?: Record<string, string> // field: source code whose value wins for it, before the rule
+  quality_min?: number // a golden record goes to the review queue when a quality dimension scores below this
+}
+
+export interface PersonCorrection {
+  id: number
+  person: string
+  field: string
+  value: string
+  previous_value: string
+  evidence_ref: string
+  reason: string
+  status: 'pending' | 'approved' | 'rejected'
+  proposed_by: string
+  proposed_at: string
+  decided_by: string
+  decided_at: string | null
+  decision_note: string
+}
+
+// The steward's work queue (backend api/match_views.py review_queue)
+export interface ReviewItem {
+  person: string
+  name: string
+  version: number
+  status: string
+  reasons: ('conflict' | 'quality' | 'correction')[]
+  conflicts: string[]
+  low: Record<string, number>
+  quality: number | null
+  corrections: PersonCorrection[]
+}
+
+export interface ReviewQueue {
+  quality_min: number
+  count: number
+  counts: { conflict: number; quality: number; correction: number }
+  results: ReviewItem[]
 }
 
 export interface MatchSettingsInfo {

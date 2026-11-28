@@ -182,6 +182,16 @@ def test_bad_settings_are_refused(admin):
     assert "below the match score" in put(review=90).json()["detail"]
     assert put(source_order=["nope"]).status_code == 400
     assert put(field_rules={"name": "random"}).status_code == 400
+    assert put(field_source={"email": "nope"}).status_code == 400
+    assert put(field_source={"shoe_size": "core"}).status_code == 400
     steward = client("set.steward", group="Data steward")
     assert steward.get("/api/settings/matching/").json()["can_edit"] is False
     assert steward.put("/api/settings/matching/", settings_body(admin), format="json").status_code == 403
+
+
+def test_sources_without_a_field_mapping_are_named_as_left_out(admin):
+    names = lambda: [x["name"] for x in admin.get("/api/match/").json()["unmapped"]]  # noqa: E731
+    assert "Core banking" not in names() and "Mobile app" not in names()  # mapped
+    code = admin.post("/api/connectors/", {"name": "Loans", "connector_type": "file_upload", "trust": 50},
+                      format="json").json()["code"]
+    assert {"code": code, "name": "Loans"} in admin.get("/api/match/").json()["unmapped"]

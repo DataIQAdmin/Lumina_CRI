@@ -26,7 +26,6 @@ def due_sources(now=None):
 
 def run_due_syncs():
     """Sync everything that is due in every active organization. Returns counts only (no customer data)."""
-    from mdm.services import build_customers
     from tenants.models import Tenant
 
     from .sync import sync_source
@@ -35,14 +34,10 @@ def run_due_syncs():
     for tenant in Tenant.objects.exclude(schema_name="public").filter(status=Tenant.ACTIVE):
         summary["organizations"] += 1
         with schema_context(tenant.schema_name):
-            synced_any = False
             for source in due_sources():
                 try:
                     sync_source(source.code, started_by="scheduler")
                     summary["synced"] += 1
-                    synced_any = True
                 except Exception:  # noqa: BLE001  (the failure is already in the source's sync history)
                     summary["failed"] += 1
-            if synced_any:
-                build_customers()
     return summary

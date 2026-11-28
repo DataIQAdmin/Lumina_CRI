@@ -12,6 +12,8 @@ import { Icon, type IconName } from './Icon'
 import { GeniePanel, onOpenGenie } from './GeniePanel'
 import { ProfileJobPanel } from './ProfileJobPanel'
 import { Avatar } from './ui'
+import { PageErrorBoundary } from './PageErrorBoundary'
+import { useReading } from './useReading'
 
 type NavItem = { to: string; label: string; icon: IconName; end?: boolean; needs?: Capability[] }
 
@@ -25,8 +27,11 @@ const GROUPS: { label: string; items: (NavItem & { sub?: boolean })[] }[] = [
       { to: '/profiling', label: 'Data profiling', icon: 'shield' },
       { to: '/rules', label: 'Rules', icon: 'sliders' },
       { to: '/silver', label: 'Silver layer', icon: 'layers' },
+      { to: '/field-mapping', label: 'Field mapping', icon: 'merge', needs: ['manage_sources'] },
       { to: '/regex', label: 'Regex library', icon: 'key', needs: ['manage_sources'] },
       { to: '/customers', label: 'Customers', icon: 'customers' },
+      { to: '/approvals', label: 'Review queue', icon: 'check', needs: ['view_matches'] },
+      { to: '/data-quality', label: 'Data quality', icon: 'overview' },
     ],
   },
   {
@@ -34,6 +39,7 @@ const GROUPS: { label: string; items: (NavItem & { sub?: boolean })[] }[] = [
     items: [
       { to: '/settings', label: 'Settings', icon: 'sliders', needs: ['manage_settings'] },
       { to: '/users', label: 'Users and roles', icon: 'customers', needs: ['manage_users'] },
+      { to: '/customers-data-visual', label: 'Customers data visual', icon: 'overview', needs: ['view_breakdown'] },
       { to: '/audit', label: 'Audit log', icon: 'audit', needs: ['view_audit'] },
     ],
   },
@@ -42,7 +48,10 @@ const GROUPS: { label: string; items: (NavItem & { sub?: boolean })[] }[] = [
 const PAGE_TITLES = [
   { path: '/sources', title: 'Sources' },
   { path: '/connectors', title: 'Sources' },
+  { path: '/customers-data-visual', title: 'Customers data visual' },
   { path: '/customers', title: 'Customers' },
+  { path: '/approvals', title: 'Review queue' },
+  { path: '/data-quality', title: 'Data quality' },
   { path: '/audit', title: 'Audit log' },
   { path: '/users', title: 'Users and roles' },
   { path: '/settings', title: 'Settings' },
@@ -56,6 +65,7 @@ const PAGE_TITLES = [
 export function Layout() {
   const { user, logout } = useAuth()
   const location = useLocation()
+  const reading = useReading()
   const [pending, setPending] = useState<number | null>(null)
   const [pendingCorrections, setPendingCorrections] = useState<number | null>(null)
   const [theme, setTheme] = useState<Theme>(getTheme)
@@ -96,14 +106,14 @@ export function Layout() {
   useEffect(() => {
     if (canApprove) {
       api
-        .corrections({ status: 'pending' })
+        .pendingCorrections()
         .then((page) => setPendingCorrections(page.count))
         .catch(() => setPendingCorrections(null))
     }
     if (canSeeMatches) {
       api
-        .suggestions('pending')
-        .then((page) => setPending(page.count))
+        .match()
+        .then((m) => setPending(m.summary.review + m.summary.conflicts))
         .catch(() => setPending(null))
     }
   }, [location.pathname, canSeeMatches, canApprove])
@@ -134,7 +144,7 @@ export function Layout() {
               <NavLink key={item.to} to={item.to} end={item.end} className={`nav-link${item.sub ? ' is-sub' : ''}`} onClick={closeNav}>
                 <Icon name={item.icon} />
                 <span className="rail-text">{item.label}</span>
-                {item.to === '/review' && pending ? <span className="nav-count">{pending}</span> : null}
+                {item.to === '/customers' && pending ? <span className="nav-count">{pending}</span> : null}
                 {item.to === '/approvals' && pendingCorrections ? (
                   <span className="nav-count">{pendingCorrections}</span>
                 ) : null}
@@ -202,9 +212,13 @@ export function Layout() {
             </button>
           </div>
         </header>
+        {reading && <div className="read-bar" role="progressbar" aria-label="Loading" />}
         <div className="content-inner">
-          <div className="page">
-            <Outlet />
+          <div className={`page${reading ? ' is-reading' : ''}`} aria-busy={reading}>
+            {/* keyed by page: moving to another page clears an error shown on the last one */}
+            <PageErrorBoundary key={location.pathname}>
+              <Outlet />
+            </PageErrorBoundary>
           </div>
         </div>
       </main>

@@ -4,6 +4,8 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api } from '../api/client'
 import type { PersonDetail } from '../api/types'
 import { useApi } from '../api/useApi'
+import { CorrectionsCard } from '../components/customers/CorrectionsCard'
+import { QualityCard } from '../components/customers/Quality'
 import { BAND_TONE, RulesTable } from '../components/customers/TrustTab'
 import { Dialog } from '../components/Dialog'
 import { Bar } from '../components/dq/kit'
@@ -14,6 +16,13 @@ import { n, Pill } from '../components/Lx'
 import { useToast } from '../components/Toasts'
 import { ErrorAlert } from '../components/ui'
 import { formatRelative } from '../format'
+
+const VERSION_TONE: Record<string, 'ok' | 'warn' | 'bad' | 'plain'> = {
+  draft: 'warn', approved: 'ok', stale: 'bad', superseded: 'plain', retired: 'plain',
+}
+const VERSION_TEXT: Record<string, string> = {
+  draft: 'Draft', approved: 'Approved', stale: 'Changed since approval', superseded: 'Replaced', retired: 'Retired',
+}
 
 const HOW =
   'Each field is chosen on its own. Name, date of birth, gender, PAN and Aadhaar come from the first source in source order (core banking first). Mobile and email come from the record updated last. The address, city, state and pincode come together from the most recently updated address, so an address is never stitched from two places.'
@@ -143,6 +152,39 @@ export function GoldenPage() {
           </table>
         </div>
       </section>
+
+      {p.dq?.detail && (
+        <QualityCard dq={p.dq} labels={Object.fromEntries(p.golden.map((g) => [g.field, g.label]))} />
+      )}
+
+      <CorrectionsCard p={p} onChanged={data.reload} />
+
+      {p.versions && p.versions.length > 0 && (
+        <section className="card">
+          <div className="hm-h">
+            <h2>Versions</h2>
+            <span className="muted text-sm">A new version is saved only when a value changes</span>
+          </div>
+          {p.versions.map((v) => (
+            <div key={v.version} className="hm-row">
+              <span className="hm-ic is-acc">
+                <Icon name="history" size={16} />
+              </span>
+              <div className="hm-grow">
+                <b>
+                  Version {v.version} <Pill tone={VERSION_TONE[v.status]}>{VERSION_TEXT[v.status]}</Pill>
+                </b>
+                <span className="muted text-sm">
+                  Built {formatRelative(v.built_at)}
+                  {v.approved_by && ` · approved by ${v.approved_by}`}
+                  {v.changed.length > 0 ? ` · changed: ${v.changed.join(', ')}` : v.version > 1 ? '' : ' · first version'}
+                  {v.quality !== null && ` · quality ${v.quality}`}
+                </span>
+              </div>
+            </div>
+          ))}
+        </section>
+      )}
 
       <section className="card">
         <div className="hm-h">

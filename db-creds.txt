@@ -1,0 +1,102 @@
+neon db:
+1)lumina:
+postgresql://neondb_owner:npg_FyKYlrkfD47x@ep-long-mountain-azwk008y.c-3.ap-southeast-1.aws.neon.tech/neondb?sslmode=require&channel_binding=require
+
+2)axis:
+postgresql://neondb_owner:npg_L3TRvlzymq8d@ep-damp-resonance-azraebm2.c-3.ap-southeast-1.aws.neon.tech/neondb?sslmode=require&channel_binding=require
+
+Read-only login for Lumina (shown once; type these into the connector screen):
+  Server address               ep-damp-resonance-azraebm2.c-3.ap-southeast-1.aws.neon.tech
+  Port                         5432
+  Database name                neondb
+  Username                     lumina_reader_axis
+  Password                     dmezebmFtiVGgMMNIP8-dwg8
+  Encryption (SSL)             Required
+  Table to choose in Discover  core.customers
+  Accounts table               core.accounts
+
+
+mongodb:
+1)axis:
+
+-->admin:
+
+username : admin_db_user
+password : jILHcQfEB3rgw5Nu
+
+-->read only:
+
+username : lumina_reader
+password : readonlyuser
+
+mongodb+srv://admin_db_user:jILHcQfEB3rgw5Nu@cluster0.iufdxeo.mongodb.net/
+
+mongodb+srv://lumina_reader:readonlyuser@cluster0.iufdxeo.mongodb.net/
+
+2)hdfc:
+
+-->admin:
+
+username : admin_db_user
+password : xUH8DPXgJv93caNL
+
+-->read only:
+username : lumina_reader
+password : readonlyuser
+
+mongodb+srv://admin_db_user:xUH8DPXgJv93caNL@lumina-hdfc.fls2ik6.mongodb.net/
+
+mongodb+srv://lumina_reader:readonlyuser@lumina-hdfc.fls2ik6.mongodb.net/
+
+
+tidb:
+
+1)MySQL:
+
+-->admin
+
+HOST:
+
+gateway01.ap-southeast-1.prod.aws.tidbcloud.com
+
+PORT:
+
+4000
+
+USERNAME:
+
+wwH1MrXJrTac5os.root
+
+PASSWORD:
+
+3zSpyXPgISK8h5jc
+
+DATABASE:
+
+sys
+
+conn string : mysql://wwH1MrXJrTac5os.root:3zSpyXPgISK8h5jc@gateway01.ap-southeast-1.prod.aws.tidbcloud.com:4000/sys
+
+-->read only:
+
+Read-only login for Lumina (shown once; type these into the connector screen):
+  Server address               gateway01.ap-southeast-1.prod.aws.tidbcloud.com
+  Port                         4000
+  Database name                lumina_source
+  Username                     wwH1MrXJrTac5os.lumina_reader
+  Password                     lEkIP0MfrV5ZZ-jSE3mXS0cP
+  Encryption (TLS)             On
+  Table to choose in Discover  customer_master
+  Accounts table               loan_accounts
+
+
+
+
+connectors:
+  Server address  ep-damp-resonance-azraebm2.c-3.ap-southeast-1.aws.neon.tech
+  Port            5432
+  Database name   neondb
+  Encryption      Required
+  FLEXCUBE  username lumina_reader_flexcube   password A5dxnGKEDqWtOwHAWEQNIaR2
+  FINONE    username lumina_reader_finone   password 7TJxzKaMD0g9YplKIP42atCA
+

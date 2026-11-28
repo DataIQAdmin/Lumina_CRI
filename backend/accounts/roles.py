@@ -44,6 +44,9 @@ CAPABILITIES = {
     # See balances and amounts owed on a customer's accounts, loans and cards. Data stewards fix identity data
     # and do not need them; they still see which products a customer holds.
     "view_balances": {RELATIONSHIP_MANAGER, AGENT, COMPLIANCE, ADMIN},
+    # See the customer breakdown chart: how many customers per country, KYC status, trust band and so on.
+    # Counts only. Administrators only for now.
+    "view_breakdown": {ADMIN},
     # Download the customer list as CSV.
     "export": {STEWARD, COMPLIANCE, ADMIN},
     # Read the audit log.

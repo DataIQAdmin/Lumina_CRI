@@ -6,7 +6,7 @@ from django.db import connection
 from django_tenants.utils import schema_context
 from rest_framework.test import APIClient
 
-from mdm.models import Customer
+from matching.models import Person
 from sources.demo_data import demo_data_dir
 from tenants.models import Tenant
 
@@ -18,10 +18,10 @@ def make_user(name, group="Data steward", password="Strong-pass-123"):
 
 
 def test_each_organization_has_its_own_tables(db):
-    Customer.objects.create()  # in axis
-    assert Customer.objects.count() == 1
+    Person.objects.create(number=10001)  # in axis
+    assert Person.objects.count() == 1
     with schema_context("hdfc"):
-        assert Customer.objects.count() == 0
+        assert Person.objects.count() == 0
     assert connection.schema_name == "axis"
 
 
@@ -36,9 +36,9 @@ def test_signed_in_at_one_bank_is_not_signed_in_at_another(db):
     client = APIClient()
     signed_in = client.post("/t/axis/api/auth/login/", {"username": "steward.axis", "password": "Strong-pass-123"})
     assert signed_in.status_code == 200
-    assert client.get("/t/axis/api/customers/").status_code == 200
+    assert client.get("/t/axis/api/people/").status_code == 200
     # Same browser, other bank: the session belongs to Axis, so HDFC treats the request as anonymous.
-    assert client.get("/t/hdfc/api/customers/").status_code == 403
+    assert client.get("/t/hdfc/api/people/").status_code == 403
 
 
 def test_same_username_in_two_banks_are_different_people(db):

@@ -24,6 +24,8 @@ export function HomePage() {
   const counts = useApi(() => api.pipeline(), [])
   const sources = useApi(() => api.sources(), [])
   const activity = useApi(() => api.audit({}), [])
+  const quality = useApi(() => api.qualitySummary(), [])
+  const review = useApi(() => api.reviewQueue(), [])
   const [attention, setAttention] = useState<Attention[] | null>(null)
 
   // Tables that need a look, most problems first, plus systems that cannot connect.
@@ -57,11 +59,20 @@ export function HomePage() {
   const c = counts.data
   const all = sources.data?.results ?? []
   const off = all.filter((s) => !s.enabled)
+  const failed = all.filter((s) => s.enabled && s.last_run?.status && s.last_run.status !== 'ok')
+  const golden = quality.data?.records ?? 0
+  const toReview = review.data?.count ?? 0
   const steps = [
     { done: all.length > 0, title: 'Connect a source', detail: sources.data ? `${n(all.length)} connected` : '…', action: 'Add another', to: '/sources' },
     { done: (c?.tables ?? 0) > 0, title: 'Profile source data', detail: c ? `${n(c.tables)} tables checked` : '…', action: 'Open profiling', to: '/profiling' },
     { done: (c?.rules ?? 0) > 0, title: 'Apply quality rules', detail: c ? `${n(c.rules)} format rule${c.rules === 1 ? '' : 's'}` : '…', action: 'Manage rules', to: '/rules' },
-    { done: false, title: 'Customers and golden records', detail: 'Under development', action: 'View status', to: '/customers' },
+    {
+      done: golden > 0,
+      title: 'Customers and golden records',
+      detail: quality.data ? (golden ? `${n(golden)} golden records · ${n(toReview)} to review` : 'Run matching to build them') : '…',
+      action: 'Open customers',
+      to: '/customers',
+    },
   ]
   const next = steps.findIndex((s) => !s.done)
   const items: Attention[] = [
@@ -109,7 +120,8 @@ export function HomePage() {
         <div className="card hm-stat">
           <span className="muted">Sources</span>
           <b>{sources.data ? n(all.length) : '…'}</b>
-          <span className="muted text-sm">{off.length ? `${off.length} switched off` : 'All connected'}</span>
+          <span className="muted text-sm">{[failed.length && `${failed.length} last sync failed`, off.length && `${off.length} switched off`].filter(Boolean).join(' · ') ||
+              'All switched on'}</span>
         </div>
         <div className="card hm-stat">
           <span className="muted">Tables checked</span>

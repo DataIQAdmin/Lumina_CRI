@@ -99,36 +99,30 @@ class RemovalPlan:
 
 
 def _doomed(source, file_ids):
-    """Customer IDs found only in the files being removed, and the customers only those rows describe."""
+    """Rows found only in the files being removed, their profiles, and the people only those describe."""
     from ingestion.models import SourceRecord
-    from mdm.models import Customer, CustomerLink
+    from matching.removal import doomed
 
     by_file = _ids_by_file(source)
     leaving = set().union(*(by_file.get(i, set()) for i in file_ids)) if file_ids else set()
     staying = set().union(*(ids for i, ids in by_file.items() if i not in file_ids)) if by_file else set()
-    records = SourceRecord.objects.filter(source=source, source_record_id__in=leaving - staying)
-    elsewhere = CustomerLink.objects.exclude(source_record__in=records).values("customer_id")
-    customers = Customer.objects.filter(links__source_record__in=records).exclude(id__in=elsewhere).distinct()
-    return records, customers
+    keys = leaving - staying
+    records = SourceRecord.objects.filter(source=source, source_record_id__in=keys)
+    profiles, people = doomed([source], keys)
+    return records, profiles, people
 
 
 def removal_plan(source, file_ids):
-    from interactions.models import Interaction
-    from mdm.models import FieldCorrection
+    from matching.removal import counts
 
     file_ids = set(source.uploads.filter(id__in=file_ids).values_list("id", flat=True))
-    records, customers = _doomed(source, file_ids)
-    return RemovalPlan(
-        files=len(file_ids), records=records.count(), customers=customers.count(),
-        conversations=Interaction.objects.filter(customer__in=customers).count(),
-        corrections=FieldCorrection.objects.filter(customer__in=customers).count(),
-    )
+    records, _, people = _doomed(source, file_ids)
+    return RemovalPlan(files=len(file_ids), records=records.count(), customers=len(people), **counts(people))
 
 
 def refresh(source, started_by):
-    """Re-read the connector after files changed, then rebuild customers."""
+    """Re-read the connector after files changed. Matching runs when someone starts it."""
     from ingestion.models import SourceRecord
-    from mdm.services import build_customers
 
     from .sync import sync_source
 
@@ -137,7 +131,6 @@ def refresh(source, started_by):
             sync_source(source.code, started_by=started_by)
         else:  # every file is suspended or gone: nothing to read, so every row is switched off
             SourceRecord.objects.filter(source=source).update(active=False)
-    build_customers()
 
 
 def set_status(source, file_ids, status, started_by):
@@ -152,21 +145,15 @@ def set_status(source, file_ids, status, started_by):
 @transaction.atomic
 def remove_files(source, file_ids, started_by):
     from ingestion.models import RawRecord
-    from interactions.models import Interaction
-    from mdm.models import FieldCorrection
+    from matching.removal import forget
 
     file_ids = set(source.uploads.filter(id__in=file_ids).values_list("id", flat=True))
     plan = removal_plan(source, file_ids)
-    records, customers = _doomed(source, file_ids)
+    records, profiles, people = _doomed(source, file_ids)
     record_ids = list(records.values_list("source_record_id", flat=True))
-    customer_ids = list(customers.values_list("id", flat=True))
-    FieldCorrection.objects.filter(customer_id__in=customer_ids).delete()
-    Interaction.objects.filter(customer_id__in=customer_ids).delete()
-    records.delete()  # their golden values, links and match suggestions go with them
+    forget(profiles, people)
+    records.delete()
     RawRecord.objects.filter(source=source, source_record_id__in=record_ids).delete()
-    from mdm.models import Customer
-
-    Customer.objects.filter(id__in=customer_ids).delete()
     source.uploads.filter(id__in=file_ids).delete()
     refresh(source, started_by)
     return plan

@@ -13,27 +13,17 @@ import type {
   AccountsMapping,
   AuditEvent,
   Briefing,
-  ComplianceQueue,
-  CustomerDetail,
   ConnectorMapping,
   ConnectorType,
-  CustomerSummary,
-  Field,
-  FieldCorrection,
   Interaction,
   NewInteraction,
-  MatchSuggestion,
   OrgUser,
-  Overview,
   Page,
-  Reference,
   RoleCode,
   Source,
   SyncResult,
   SyncRun,
-  TrustSettings,
   CustomerBreakdown,
-  FieldTrust,
   UploadResult,
   UploadedFile,
   FileRemoval,
@@ -55,6 +45,9 @@ import type {
   SilverRows,
   SilverTable,
   User,
+  PersonCorrection,
+  ReviewQueue,
+  QualitySummary,
 } from './types'
 import { ORG_BASE } from '../organization'
 
@@ -130,7 +123,37 @@ function csrfToken(): string {
 
 export const SIGNED_OUT_EVENT = 'lumina:signed-out'
 
+// How many data reads are waiting for the server. The app shows a progress bar and dims the page while any wait,
+// so a filter, search or next page never looks frozen. Saves are left out: their buttons say what they are doing.
+let reading = 0
+const readingListeners = new Set<(count: number) => void>()
+
+export const readingState = {
+  count: () => reading,
+  subscribe(listener: (count: number) => void) {
+    readingListeners.add(listener)
+    return () => {
+      readingListeners.delete(listener)
+    }
+  },
+}
+
+function setReading(change: number) {
+  reading = Math.max(0, reading + change)
+  readingListeners.forEach((listener) => listener(reading))
+}
+
 export async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  if (method !== 'GET') return send<T>(method, path, body)
+  setReading(1)
+  try {
+    return await send<T>(method, path, body)
+  } finally {
+    setReading(-1)
+  }
+}
+
+async function send<T>(method: string, path: string, body?: unknown): Promise<T> {
   const response = await fetchWhileWaking(`${ORG_BASE}/api${path}`, {
     method,
     credentials: 'same-origin',
@@ -184,13 +207,7 @@ export const api = {
   updateUser: (id: number, body: Partial<Pick<OrgUser, 'role' | 'is_active' | 'first_name' | 'last_name'>>) =>
     patch<OrgUser>(`/users/${id}/`, body),
   resetPassword: (id: number) => post<OrgUser>(`/users/${id}/reset-password/`),
-  trustSettings: () => get<TrustSettings>('/settings/trust/'),
-  saveTrustSettings: (body: { sources?: Record<string, number>; weights?: Record<string, number> }) =>
-    put<TrustSettings>('/settings/trust/', body),
   saveLogo: (logo: string) => put<{ logo: string }>('/settings/logo/', { logo }),
-
-  overview: () => get<Overview>('/overview/'),
-  reference: () => get<Reference>('/reference/'),
 
   // Connectors
   sources: () => get<Page<Source>>('/sources/'),
@@ -200,8 +217,6 @@ export const api = {
 
   // Connector setup (organization admins)
   connectorCatalog: () => get<ConnectorType[]>('/connectors/catalog/'),
-  fieldTrust: (code: string) => get<FieldTrust>(`/connectors/${code}/trust/`),
-  saveFieldTrust: (code: string, trust: Record<string, number>) => put<FieldTrust>(`/connectors/${code}/trust/`, { trust }),
   createConnector: (body: { name: string; connector_type: string; settings: Record<string, string> }) =>
     post<Source>('/connectors/', body),
   updateConnector: (code: string, body: { name?: string; settings?: Record<string, string> }) =>
@@ -276,8 +291,9 @@ export const api = {
     get<{ column_names: string[]; page: number; page_size: number; count: number; results: unknown[][] }>(
       `/raw/${code}/rows/?${new URLSearchParams({ table, page: String(page) })}`,
     ),
-  people: (band: string, q: string, page: number) =>
-    get<PeoplePage>(`/people/?${new URLSearchParams({ band, q, page: String(page) })}`),
+  people: (band: string, q: string, page: number, dim = '', below = '') =>
+    get<PeoplePage>(`/people/?${new URLSearchParams({ band, q, page: String(page), dim, below })}`),
+  qualitySummary: () => get<QualitySummary>('/people/quality/'),
   person: (id: string) => get<PersonDetail>(`/people/${encodeURIComponent(id)}/`),
   approveGolden: (id: string) => post<{ approved: boolean }>(`/people/${encodeURIComponent(id)}/approve/`),
   keepApart: (id: string, record: number) =>
@@ -320,43 +336,38 @@ export const api = {
     throw new ApiError(response.status, data.detail ?? `Upload failed (${response.status})`)
   },
 
-  // Customers
+  // Customers (people matching built, customer ID "C-10001")
   // filters: the super filter as URL parameters (?kyc=overdue&country=India&country=Singapore).
-  customers: (params: { search?: string; ordering?: string; page?: string }, filters = '') =>
-    get<Page<CustomerSummary>>(`/customers/${withFilters(query(params), filters)}`),
   customerBreakdown: (by: string, filters = '') =>
     get<CustomerBreakdown>(`/customers/breakdown/${withFilters(query({ by }), filters)}`),
-  customer: (id: number) => get<CustomerDetail>(`/customers/${id}/`),
-  briefing: (id: number) => get<Briefing>(`/customers/${id}/briefing/`),
-  interactions: (id: number) => get<Interaction[]>(`/customers/${id}/interactions/`),
-  logInteraction: (id: number, body: NewInteraction) => post<Interaction>(`/customers/${id}/interactions/`, body),
+  briefing: (person: string) => get<Briefing>(`/people/${encodeURIComponent(person)}/briefing/`),
+  interactions: (person: string) => get<Interaction[]>(`/people/${encodeURIComponent(person)}/interactions/`),
+  logInteraction: (person: string, body: NewInteraction) =>
+    post<Interaction>(`/people/${encodeURIComponent(person)}/interactions/`, body),
   closeInteraction: (id: number, note: string) => post<Interaction>(`/interactions/${id}/close/`, { note }),
   openInteractions: () => get<Interaction[]>('/interactions/open/'),
 
   // Full PAN or CKYC number, with an audited reason (compliance officers and admins)
-  reveal: (customerId: number, field: 'pan' | 'ckyc', reason: string) =>
-    post<{ field: 'pan' | 'ckyc'; value: string }>(`/customers/${customerId}/reveal/`, { field, reason }),
-
-  // Compliance
-  compliance: (params: { status?: string; risk?: string }) => get<ComplianceQueue>(`/compliance/${query(params)}`),
-  recordConsent: (customerId: number, body: { purpose: string; status: string; channel: string; note: string }) =>
-    post<{ purpose: string; status: string }>(`/customers/${customerId}/consent/`, body),
+  reveal: (person: string, field: 'pan' | 'ckyc', reason: string) =>
+    post<{ field: 'pan' | 'ckyc'; value: string }>(`/people/${encodeURIComponent(person)}/reveal/`, { field, reason }),
+  recordConsent: (person: string, body: { purpose: string; status: string; channel: string; note: string }) =>
+    post<{ purpose: string; status: string }>(`/people/${encodeURIComponent(person)}/consent/`, body),
 
   // Corrections (maker-checker)
-  proposeCorrection: (customerId: number, body: { field: Field; value: string; evidence_ref: string; reason: string }) =>
-    post<FieldCorrection>(`/customers/${customerId}/corrections/`, body),
-  corrections: (params: { status?: string; customer?: string; page?: string }) =>
-    get<Page<FieldCorrection>>(`/corrections/${query(params)}`),
-  approveCorrection: (id: number) => post<FieldCorrection>(`/corrections/${id}/approve/`),
-  rejectCorrection: (id: number, note: string) => post<FieldCorrection>(`/corrections/${id}/reject/`, { note }),
-
-  // Audit log
-  audit: (params: { action?: string; search?: string; page?: string }) =>
-    get<Page<AuditEvent>>(`/audit/${query(params)}`),
+  proposeCorrection: (person: string, body: { field: string; value: string; evidence_ref: string; reason: string }) =>
+    post<PersonCorrection>(`/people/${encodeURIComponent(person)}/corrections/`, body),
+  personCorrections: (person: string) =>
+    get<PersonCorrection[]>(`/people/${encodeURIComponent(person)}/corrections/`),
+  pendingCorrections: () => get<{ count: number; results: PersonCorrection[] }>('/people/corrections/'),
+  approveCorrection: (id: number) => post<PersonCorrection>(`/people/corrections/${id}/approve/`),
+  rejectCorrection: (id: number, note: string) =>
+    post<PersonCorrection>(`/people/corrections/${id}/reject/`, { note }),
+  // The steward's review queue: conflicts, low data quality and corrections waiting for a second person
+  reviewQueue: (reason = '') => get<ReviewQueue>(`/people/review/${query({ reason })}`),
 
   // CSV download: the server builds the file (and writes the audit entry).
   exportCustomers: async (): Promise<Blob> => {
-    const response = await fetchWhileWaking(`${ORG_BASE}/api/customers/export/`, { credentials: 'same-origin' })
+    const response = await fetchWhileWaking(`${ORG_BASE}/api/people/export/`, { credentials: 'same-origin' })
     if (!response.ok) {
       const data = await response.json().catch(() => ({}))
       throw new ApiError(response.status, data.detail ?? `Export failed (${response.status})`)
@@ -364,8 +375,7 @@ export const api = {
     return response.blob()
   },
 
-  // Match review
-  suggestions: (status?: string) => get<Page<MatchSuggestion>>(`/suggestions/${query({ status })}`),
-  acceptSuggestion: (id: number) => post<MatchSuggestion>(`/suggestions/${id}/accept/`),
-  rejectSuggestion: (id: number) => post<MatchSuggestion>(`/suggestions/${id}/reject/`),
+  // Audit log
+  audit: (params: { action?: string; search?: string; page?: string }) =>
+    get<Page<AuditEvent>>(`/audit/${query(params)}`),
 }
