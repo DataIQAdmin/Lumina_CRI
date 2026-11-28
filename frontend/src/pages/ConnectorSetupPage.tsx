@@ -8,7 +8,7 @@ import { useCan } from '../auth/AuthContext'
 import { ConnectorFields } from '../components/ConnectorFields'
 import { ConnectorLogo } from '../components/ConnectorLogo'
 import { DeleteConnectorCard } from '../components/DeleteConnectorCard'
-import { FieldTrustStep } from '../components/FieldTrustStep'
+import { SourceSwitchCard } from '../components/SourceSwitchCard'
 import { UploadedFilesCard } from '../components/UploadedFilesCard'
 import { Icon } from '../components/Icon'
 import { Loader, LoaderRow } from '../components/Loader'
@@ -115,62 +115,17 @@ export function ConnectorSetupPage() {
           <Card title="Built-in demo connector">
             <p className="muted">This demo connector reads Lumina&apos;s sample data and cannot be reconfigured.</p>
           </Card>
+          <SourceSwitchCard source={s} onChanged={source.reload} />
           <DeleteConnectorCard source={s} onChanged={source.reload} />
         </>
       ) : (
         <>
-          <RenameCard key={s.name} source={s} onChanged={source.reload} />
           <SetupSteps source={s} type={type} onChanged={source.reload} />
+          <SourceSwitchCard source={s} onChanged={source.reload} />
           <DeleteConnectorCard source={s} onChanged={source.reload} />
         </>
       )}
     </>
-  )
-}
-
-// The connector's name as people see it everywhere in Lumina (e.g. "FLEXCUBE"). Its code and data stay the same.
-function RenameCard({ source, onChanged }: { source: Source; onChanged: () => void }) {
-  const toast = useToast()
-  const [name, setName] = useState(source.name)
-  const [busy, setBusy] = useState(false)
-  const clean = name.trim()
-  const valid = clean.length >= 2 && clean.length <= 100
-  const save = async () => {
-    setBusy(true)
-    try {
-      await api.updateConnector(source.code, { name: clean })
-      toast('success', `Connector renamed to ${clean}.`)
-      onChanged()
-    } catch (e) {
-      toast('error', (e as Error).message)
-    } finally {
-      setBusy(false)
-    }
-  }
-  return (
-    <Card
-      title="Name"
-      description="The name shown for this connector on every page. Its data and settings stay the same."
-      footer={
-        <button type="button" className="btn btn-primary" disabled={busy || !valid || clean === source.name} onClick={save}>
-          {busy ? 'Saving…' : 'Save name'}
-        </button>
-      }
-    >
-      <div className="form-field">
-        <label htmlFor="connector-name">Connector name</label>
-        <input
-          id="connector-name"
-          className="input"
-          value={name}
-          maxLength={100}
-          onChange={(e) => setName(e.target.value)}
-          onKeyDown={(e) => e.key === 'Enter' && valid && clean !== source.name && !busy && save()}
-          aria-invalid={!valid}
-        />
-      </div>
-      {!valid && <span className="is-bad-text text-sm">Use 2 to 100 characters.</span>}
-    </Card>
   )
 }
 
@@ -188,8 +143,7 @@ function SetupSteps({ source, type, onChanged }: { source: Source; type: Connect
     return (
       <>
         <ApiKeyStep source={source} onChanged={onChanged} />
-        <FieldTrustStep source={source} title={<StepTitle n={2} text="Trust" />} onChanged={onChanged} />
-        <SyncStep source={source} onChanged={onChanged} push n={3} />
+        <SyncStep source={source} onChanged={onChanged} push n={2} />
       </>
     )
   }
@@ -214,12 +168,7 @@ function SetupSteps({ source, type, onChanged }: { source: Source; type: Connect
             <CustomerTablesCard source={source} type={type} onChanged={onChanged} />
           )}
           {type.type !== 'file_upload' && <AccountsStep source={source} type={type} onChanged={onChanged} />}
-          <FieldTrustStep
-            source={source}
-            title={<StepTitle n={type.type === 'file_upload' ? 3 : 4} text="Trust" />}
-            onChanged={onChanged}
-          />
-          <SyncStep source={source} onChanged={onChanged} n={type.type === 'file_upload' ? 4 : 5} />
+          <SyncStep source={source} onChanged={onChanged} n={type.type === 'file_upload' ? 3 : 4} />
         </>
       )}
     </>

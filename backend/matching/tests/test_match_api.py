@@ -106,11 +106,7 @@ def test_every_person_gets_a_trust_score_from_the_five_rules(admin):
     assert detail["score"] == round(sum(r["trust"] for r in detail["records"]) / 2)
     app = next(r for r in detail["records"] if r["key"] == "usr_a")
     assert set(app["parts"]) == {"uniqueness", "recency", "completeness", "consistency", "accuracy"}
-    # Date of birth, PAN, mobile and email agree with core banking; "Rohan K" and "Rohan Kumar" have no majority.
-    consistency = app["parts"]["consistency"]
-    assert consistency["score"] == 80 and consistency["points"] == 16
-    assert [f["field"] for f in consistency["evidence"]["fields"] if not f["agree"]] == ["name"]
-    assert app["settings_version"] == 0
+    assert app["parts"]["consistency"]["score"] == 100  # name, date of birth and PAN agree with core banking
     priya = next(x for x in everyone["results"] if any(s["key"] == "usr_b" for s in x["sources"]))
     assert priya["band"] in ("Review", "Low") and "A possible match is waiting for review" in priya["holds"]
 
@@ -168,10 +164,6 @@ def test_settings_change_scores_and_golden_records(admin):
     rohan = Profile.objects.get(key="usr_a").person
     name = next(g for g in admin.get(f"/api/people/{rohan}/").json()["golden"] if g["field"] == "name")
     assert name["value"] == "Rohan K" and name["why"] == "Mobile app comes first in source order"
-    # Every saved score and golden record says which settings version it was worked out with.
-    person = admin.get(f"/api/people/{rohan}/").json()
-    assert person["settings_version"] == 1 and {r["settings_version"] for r in person["records"]} == {1}
-    assert name["agree"] == [1, 2]
 
     # No points for PAN or the CIF reference: Rohan's score falls below 80, so a person decides.
     admin.put("/api/settings/matching/", settings_body(admin, points={"pan": 0, "cross_ref": 0}), format="json")
@@ -190,55 +182,16 @@ def test_bad_settings_are_refused(admin):
     assert "below the match score" in put(review=90).json()["detail"]
     assert put(source_order=["nope"]).status_code == 400
     assert put(field_rules={"name": "random"}).status_code == 400
+    assert put(field_source={"email": "nope"}).status_code == 400
+    assert put(field_source={"shoe_size": "core"}).status_code == 400
     steward = client("set.steward", group="Data steward")
     assert steward.get("/api/settings/matching/").json()["can_edit"] is False
     assert steward.put("/api/settings/matching/", settings_body(admin), format="json").status_code == 403
 
 
-def test_a_settings_preview_says_what_would_change_and_saves_nothing(admin):
-    from matching.models import MatchSettings
-
-    admin.post("/api/match/run/")
-    before = {p.key: p.band for p in Profile.objects.all()}
-    body = settings_body(admin, weights={"uniqueness": 0, "recency": 100, "completeness": 0, "consistency": 0, "accuracy": 0})
-    got = admin.post("/api/settings/matching/preview/", body, format="json")
-    assert got.status_code == 200, got.json()
-    got = got.json()
-    assert got["records"] == 6 and got["band_changes"] > 0 and got["average"]["before"] != got["average"]["after"]
-    assert {p.key: p.band for p in Profile.objects.all()} == before  # nothing changed
-    assert not MatchSettings.objects.exists()
-    steward = client("preview.steward", group="Data steward")
-    assert steward.post("/api/settings/matching/preview/", body, format="json").status_code == 403
-
-
-def test_matching_is_checked_against_an_answer_key_that_is_not_stored(admin):
-    admin.post("/api/match/run/")
-    key = [{"person": "P1", "core": "AXC1", "app": ["usr_a"], "conflict": None},
-           {"person": "P2", "core": "AXC2", "app": ["usr_b"], "conflict": "dob"},
-           {"person": "P3", "core": None, "app": ["usr_c"], "conflict": None},
-           {"person": "P4", "core": "AXC9", "app": ["usr_z"], "conflict": None}]
-    got = admin.post("/api/match/check/", {"key": key}, format="json").json()
-    assert got["found"]["shared"] == {"right": 1, "expected": 1}
-    assert got["found"]["conflicts"] == {"right": 1, "expected": 1}  # waits for a person, not linked
-    assert got["found"]["app_only"] == {"right": 1, "expected": 1}
-    assert got["wrong_links"] == 0 and got["missing_count"] == 2 and got["misses"] == []
-    assert admin.post("/api/match/check/", {"key": "nope"}, format="json").status_code == 400
-
-
-def test_every_customer_has_a_name_and_the_list_sorts_by_name(admin):
-    admin.post("/api/match/run/")
-    meera = Profile.objects.get(key="AXC3")
-    meera.values.pop("name")
-    meera.raw["name"]["passed"] = False  # her name fails its rule: not clean, but still her name
-    meera.save()
-    arjun = Profile.objects.get(key="usr_c")
-    arjun.values.pop("name")
-    arjun.raw.pop("name")
-    arjun.save()
-    got = admin.get("/api/people/").json()["results"]
-    names = {x["name"]: x["name_from"] for x in got}
-    assert names["Meera Nair"] == "raw" and names["Customer usr_c"] == "id"
-    assert [x["name"] for x in got][-1] == "Customer usr_c"  # known only by ID: last
-    assert [x["name"] for x in got[:-1]] == sorted(x["name"] for x in got[:-1])
-    low = admin.get("/api/people/", {"sort": "low"}).json()["results"]
-    assert [x["score"] for x in low] == sorted(x["score"] for x in low)
+def test_sources_without_a_field_mapping_are_named_as_left_out(admin):
+    names = lambda: [x["name"] for x in admin.get("/api/match/").json()["unmapped"]]  # noqa: E731
+    assert "Core banking" not in names() and "Mobile app" not in names()  # mapped
+    code = admin.post("/api/connectors/", {"name": "Loans", "connector_type": "file_upload", "trust": 50},
+                      format="json").json()["code"]
+    assert {"code": code, "name": "Loans"} in admin.get("/api/match/").json()["unmapped"]

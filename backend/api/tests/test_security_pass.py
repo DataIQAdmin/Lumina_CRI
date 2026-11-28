@@ -8,8 +8,6 @@ from django.contrib.auth.models import Group, User
 from django.urls import clear_url_caches
 from rest_framework.test import APIClient
 
-from ingestion.models import SourceRecord
-from mdm.services import build_customers
 from sources.models import Source
 
 
@@ -25,14 +23,15 @@ def test_new_passwords_are_hashed_with_argon2id(db):
 
 
 def test_exported_names_cannot_run_as_spreadsheet_formulas(db):
-    SourceRecord.objects.create(source=Source.objects.get(code="flexcube"), source_record_id="X1",
-                                name='=HYPERLINK("http://evil.example","Click")')
-    build_customers()
+    from matching.models import Profile
+
+    Profile.objects.create(source=Source.objects.get(code="flexcube"), key="X1", person="C-10001",
+                           values={"name": '=HYPERLINK("http://evil.example","Click")'})
     user = User.objects.create_user("exp.officer", password="Strong-pass-123")
     user.groups.add(Group.objects.get(name="Compliance officer"))
     c = APIClient()
     c.force_authenticate(user)
-    rows = list(csv.reader(io.StringIO(c.get("/api/customers/export/").content.decode())))
+    rows = list(csv.reader(io.StringIO(c.get("/api/people/export/").content.decode("utf-8-sig"))))
     assert rows[1][1].startswith("'=HYPERLINK")
 
 

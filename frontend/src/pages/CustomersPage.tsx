@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 
 import { api } from '../api/client'
-import type { AnswerCheck, MatchPairRow, MatchPoint } from '../api/types'
+import type { MatchPairRow, MatchPoint } from '../api/types'
 import { useApi } from '../api/useApi'
 import { useCan } from '../auth/AuthContext'
 import { TrustTab } from '../components/customers/TrustTab'
@@ -89,14 +89,9 @@ export function CustomersPage() {
         text="One person per real customer, found across every source, each with a trust score you can trace."
         actions={
           d.can_run && (
-            <>
-              <Link className="btn" to="/customers/mapping">
-                <Icon name="sliders" size={15} /> Map fields
-              </Link>
-              <button type="button" className="btn btn-primary" disabled={running} onClick={run}>
-                <Icon name="refresh" size={15} /> {running ? 'Matching…' : s.profiles ? 'Run matching again' : 'Run matching'}
-              </button>
-            </>
+            <button type="button" className="btn btn-primary" disabled={running} onClick={run}>
+              <Icon name="refresh" size={15} /> {running ? 'Matching…' : s.profiles ? 'Run matching again' : 'Run matching'}
+            </button>
           )
         }
       />
@@ -110,10 +105,27 @@ export function CustomersPage() {
         </button>
       </div>
 
+      {(d.unmapped?.length ?? 0) > 0 && (
+        <div className="notice" role="note">
+          <Icon name="alert" size={15} />{' '}
+          {d.unmapped!.length === 1 ? '1 source is' : `${d.unmapped!.length} sources are`} left out of matching because
+          {d.unmapped!.length === 1 ? ' it has' : ' they have'} no field mapping:{' '}
+          {d.unmapped!.map((x, i) => (
+            <span key={x.code}>
+              {i > 0 && ', '}
+              <Link to={`/field-mapping?source=${x.code}`} className="link">
+                {x.name}
+              </Link>
+            </span>
+          ))}
+          . Map their fields, then run matching again.
+        </div>
+      )}
+
       {s.profiles === 0 ? (
         <section className="card">
           <EmptyState icon="customers" title="Nothing matched yet">
-            Matching reads each source's clean silver rows through its mapped fields. {d.can_run ? <><Link to="/customers/mapping">Map the fields</Link> of each source, then run matching.</> : 'Ask an administrator to map the fields and run matching.'}
+            Matching uses each source's clean rows and its mapped fields. Finish a source in <Link to="/profiling">Data profiling</Link>, then run matching.
           </EmptyState>
         </section>
       ) : tab === 'trust' ? (
@@ -246,10 +258,9 @@ export function CustomersPage() {
             )}
             <Pager page={page} pages={pages} onPage={setPage} text={pairs.data ? `${n(pairs.data.count)} pairs` : ''} />
           </section>
-          {d.can_run && <AnswerKeyCard />}
         </>
       )}
-      {open !== null && <PairDialog id={open} canDecide={d.can_decide} auto={d.auto} review={d.review} onClose={() => setOpen(null)} onDecided={refresh} />}
+      {open !== null && <PairDialog id={open} canDecide={d.can_decide} auto={d.auto} onClose={() => setOpen(null)} onDecided={refresh} />}
     </>
   )
 }
@@ -268,7 +279,7 @@ function Side({ side }: { side: MatchPairRow['a'] }) {
 }
 
 // One pair side by side: every field, whether it agrees, and the points behind the score.
-function PairDialog({ id, canDecide, auto, review, onClose, onDecided }: { id: number; canDecide: boolean; auto: number; review: number; onClose: () => void; onDecided: () => void }) {
+function PairDialog({ id, canDecide, auto, onClose, onDecided }: { id: number; canDecide: boolean; auto: number; onClose: () => void; onDecided: () => void }) {
   const toast = useToast()
   const pair = useApi(() => api.matchPair(id), [id])
   const [busy, setBusy] = useState(false)
@@ -316,19 +327,6 @@ function PairDialog({ id, canDecide, auto, review, onClose, onDecided }: { id: n
       {!p && !pair.error && <Loader kind="scan" label="Loading the pair" />}
       {p && (
         <>
-          <div className="mx-scale" style={{ ['--review' as string]: `${review}%`, ['--auto' as string]: `${auto}%` }} role="img" aria-label={`Score ${p.score} of 100`}>
-            <div className="mx-track" />
-            <div className="mx-mark" style={{ left: `${p.score}%` }} />
-            <span className="mx-lab" style={{ left: `${review / 2}%` }}>
-              Different people
-            </span>
-            <span className="mx-lab" style={{ left: `${(review + auto) / 2}%` }}>
-              A person decides
-            </span>
-            <span className="mx-lab" style={{ left: `${(auto + 100) / 2}%` }}>
-              Same person
-            </span>
-          </div>
           {p.conflicts.length > 0 && (
             <p className="dq-why is-bad">
               {p.conflicts.join('. ')}. A conflict is never matched automatically, however high the score: a person decides.
@@ -363,11 +361,7 @@ function PairDialog({ id, canDecide, auto, review, onClose, onDecided }: { id: n
                     </td>
                     <td data-label="Result">
                       <Pill tone={RESULT[r.result].tone}>{RESULT[r.result].text}</Pill>
-                      {r.result === 'same' && r.a && r.b && r.a !== r.b && !r.detail ? (
-                        <small className="cu-detail">Equal after cleaning</small>
-                      ) : (
-                        r.detail && <small className="cu-detail">{r.detail}</small>
-                      )}
+                      {r.detail && <small className="cu-detail">{r.detail}</small>}
                     </td>
                     <td data-label="Points" className="num">
                       <b>{r.points}</b>
@@ -378,12 +372,9 @@ function PairDialog({ id, canDecide, auto, review, onClose, onDecided }: { id: n
               <tfoot>
                 <tr>
                   <td colSpan={4}>
-                    <b>Score</b>{' '}
-                    <code className="text-sm">
-                      {p.points!.filter((r) => r.points).map((r) => r.points).join(' + ') || '0'} = {sum}
-                      {sum > 100 ? ', capped at 100' : ''} ·{' '}
-                      {p.conflicts.length ? 'conflict, so a person decides' : p.score >= auto ? `${auto} or more, so the same person` : p.score >= review ? `below ${auto}, so a person decides` : `below ${review}, so different people`}
-                    </code>
+                    <Explain title="Score" text={`Points added up, at most 100. ${auto} or more with no conflict is matched automatically.`} calc={`${p.points!.filter((r) => r.points).map((r) => `${r.label} ${r.points}`).join(' + ')} = ${sum}${sum > 100 ? '\ncapped at 100' : ''}`}>
+                      <b>Score</b>
+                    </Explain>
                   </td>
                   <td className="num">
                     <b>{p.score}</b>
@@ -396,79 +387,5 @@ function PairDialog({ id, canDecide, auto, review, onClose, onDecided }: { id: n
         </>
       )}
     </Dialog>
-  )
-}
-
-
-// Proof: compare who matching linked with an answer key kept outside Lumina (the demo data's). The file is only read.
-function AnswerKeyCard() {
-  const [result, setResult] = useState<AnswerCheck | null>(null)
-  const [error, setError] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
-  const pick = async (file: File | undefined) => {
-    if (!file) return
-    setBusy(true)
-    setError(null)
-    try {
-      setResult(await api.matchCheck(JSON.parse(await file.text())))
-    } catch (e) {
-      setError(e instanceof SyntaxError ? 'This file is not valid JSON.' : (e as Error).message)
-    } finally {
-      setBusy(false)
-    }
-  }
-  const tiles: { key: keyof AnswerCheck['found']; label: string; good: string }[] = [
-    { key: 'shared', label: 'Same customer in both systems', good: 'linked' },
-    { key: 'twice', label: 'Registered twice in the app', good: 'linked' },
-    { key: 'conflicts', label: 'PAN or date of birth differs', good: 'held for a person' },
-    { key: 'app_only', label: 'Only in the app', good: 'kept on their own' },
-  ]
-  return (
-    <section className="card">
-      <div className="hm-h">
-        <div>
-          <h2>Check matching against an answer key</h2>
-          <span className="muted text-sm">Upload the answer key JSON kept outside Lumina. It is only read, never saved.</span>
-        </div>
-        <label className="btn">
-          <Icon name="file" size={15} /> {busy ? 'Checking…' : 'Choose answer key'}
-          <input type="file" accept=".json,application/json" hidden disabled={busy} onChange={(e) => pick(e.target.files?.[0])} />
-        </label>
-      </div>
-      {error && <ErrorAlert message={error} />}
-      {result && (
-        <>
-          <div className="hm-stats">
-            {tiles.map((t) => {
-              const f = result.found[t.key]
-              return (
-                <div key={t.key} className="card hm-stat">
-                  <span className="muted">{t.label}</span>
-                  <b className={f.right === f.expected ? 'is-good-text' : 'is-bad-text'}>
-                    {n(f.right)} of {n(f.expected)}
-                  </b>
-                  <span className="muted text-sm">{t.good}</span>
-                </div>
-              )
-            })}
-          </div>
-          <p className={`dq-why ${result.wrong_links ? 'is-bad' : 'is-good'}`}>
-            {result.wrong_links === 0 ? 'No wrong links: matching never joined two different customers.' : `${n(result.wrong_links)} people join records of different customers.`}
-            {result.missing_count > 0 && ` ${n(result.missing_count)} records in the key are not loaded in Lumina and were skipped.`}
-          </p>
-          {result.misses.length > 0 && (
-            <ul className="st-moves">
-              {result.misses.map((m) => (
-                <li key={m.person}>
-                  <span>
-                    {m.keys.join(' · ')} <small className="muted">{m.what}</small>
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </>
-      )}
-    </section>
   )
 }

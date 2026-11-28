@@ -7,9 +7,12 @@ How a value is chosen:
   Mobile, email                               most recent: the record updated last that has it
   Address, city, state, pincode               most recent, and all four from the same record, so an address is
                                               never stitched together from two places
-Only clean (silver) values take part: a value failing its column rule never reaches the golden record. When two
-records of the same source tie, the one with the higher trust score wins. Each field also says how many of the
-records holding it agree with the chosen value ("2 of 3 agree").
+  Father's name, CKYC number                  source order
+  Permanent address, country, residency,      most recent
+  occupation, income
+A preferred source for a field (Settings) wins over the field's rule whenever it has a value: "the app for email".
+For the address it picks the newest address of that source, so the four parts still come from one record.
+An approved correction (a person's fix, checked by another person) wins over every source for its field.
 Two values that are the same once cleaned up ("12/05/1990" and "12-05-1990") agree. A PAN, Aadhaar or date of
 birth that differs is a conflict: the golden record shows the chosen value but a person must confirm it.
 """
@@ -23,11 +26,15 @@ FIELDS = [
     ("mobile", "Mobile", "recent"), ("email", "Email", "recent"),
     ("address", "Address", "address"), ("city", "City", "address"), ("state", "State", "address"),
     ("pincode", "Pincode", "address"),
+    ("father_name", "Father's name", "order"), ("ckyc", "CKYC number", "order"),
+    ("perm_address", "Permanent address", "recent"), ("country", "Country of residence", "recent"),
+    ("residency", "Residency status", "recent"), ("occupation", "Occupation", "recent"), ("income", "Income", "recent"),
 ]
 ADDRESS = ["address", "city", "state", "pincode"]
 CRITICAL = {"pan", "aadhaar", "dob"}
+FINGERPRINTED = {"pan", "aadhaar", "ckyc"}  # shown masked: compared by the fingerprint of the real number
 RULE_TEXT = {"order": "Source order", "recent": "Most recent", "address": "Most recent address",
-             "address-order": "Address by source order"}
+             "address-order": "Address by source order", "preferred": "Preferred source"}
 
 
 def _clean(field, value):
@@ -44,18 +51,21 @@ def _newest(records):
     return max(dated, key=lambda r: r.updated_at) if dated else None
 
 
-def build(records, settings=None):
-    """[{field, label, rule, value, record, why, conflict, others: [{record, value, why, same}]}] for a person's
-    records (Profile objects with .source)."""
+def build(records, settings=None, corrections=None):
+    """[{field, label, rule, value, record, why, conflict, correction, others: [{record, value, why, same}]}] for a
+    person's records (Profile objects with .source). corrections: {field: approved PersonCorrection}."""
     settings = settings or {}
     order = settings.get("source_order") or []
     rules = {**{f: rule for f, _, rule in FIELDS}, **{f: ("address" if f == "address" and r == "recent" else r)
                                                       for f, r in (settings.get("field_rules") or {}).items()}}
     by_priority = sorted(records, key=lambda r: (order.index(r.source.code) if getattr(r.source, "code", None) in order else len(order),
-                                                 -float(r.source.trust), r.source.name, -(getattr(r, "trust", None) or 0),
+                                                 -float(r.source.trust), r.source.name,
                                                  -(r.updated_at.timestamp() if r.updated_at else 0)))
     rank = {r.id: i for i, r in enumerate(by_priority)}
     with_address = [r for r in records if r.values.get("address")] or [r for r in records if any(r.values.get(f) for f in ADDRESS)]
+    preferred = settings.get("field_source") or {}
+    pref_addr = [r for r in with_address if getattr(r.source, "code", None) == preferred.get("address")]
+    pref_home = (_newest(pref_addr) or min(pref_addr, key=lambda r: rank[r.id])) if pref_addr else None
     home = _newest(with_address) or (by_priority and next((r for r in by_priority if r in with_address), None))
     out = []
     for field, label, rule in FIELDS:
@@ -64,12 +74,23 @@ def build(records, settings=None):
             rule = "address-order"
         having = [r for r in records if r.values.get(field)]
         row = {"field": field, "label": label, "rule": RULE_TEXT[rule], "value": "", "record": None, "why": "",
-               "conflict": False, "others": [], "agree": [0, 0]}
+               "conflict": False, "correction": None, "others": []}
         if not having:
             row["why"] = "Missing in every source"
             out.append(row)
             continue
-        if rule == "order":
+        pref = preferred.get("address" if field in ADDRESS else field)
+        if field in ADDRESS:  # the whole address from one record of the preferred source, never stitched
+            mine_pref = [pref_home] if pref_home in having else []
+        else:
+            mine_pref = [r for r in having if getattr(r.source, "code", None) == pref] if pref else []
+        if mine_pref:
+            chosen = _newest(mine_pref) or min(mine_pref, key=lambda r: rank[r.id])
+            rule = "preferred"
+            row["rule"] = RULE_TEXT[rule]
+            why = (f"Only {chosen.source.name} has it" if len(having) == 1
+                   else f"{chosen.source.name} is the preferred source for this field")
+        elif rule == "order":
             chosen = min(having, key=lambda r: rank[r.id])
             why = (f"Only {chosen.source.name} has it" if len({r.source_id for r in having}) == 1 and len(having) == 1
                    else f"{chosen.source.name} comes first in source order")
@@ -91,7 +112,7 @@ def build(records, settings=None):
             if r is chosen:
                 continue
             value = r.values[field]
-            if field in ("pan", "aadhaar"):  # shown masked: compare the fingerprints of the real numbers
+            if field in FINGERPRINTED:  # shown masked: compare the fingerprints of the real numbers
                 same = bool(r.keys.get(field)) and r.keys.get(field) == chosen.keys.get(field)
             else:
                 same = _clean(field, value) == mine
@@ -100,25 +121,44 @@ def build(records, settings=None):
             elif field in CRITICAL:
                 note = f"Differs: {LABELS.get(field, label)} must be confirmed by a person"
                 row["conflict"] = True
+            elif rule == "preferred":
+                note = f"Not chosen: {chosen.source.name} is preferred for this field"
             elif rule in ("order", "address-order"):
                 note = f"Not chosen: {r.source.name} comes later in source order"
             else:
                 note = f"Not chosen: older ({_when(r)})" if r.updated_at else "Not chosen: no last-updated date"
             row["others"].append({"record": r, "value": value, "why": note, "same": bool(same)})
-        row.update(value=chosen.values[field], record=chosen, why=why,
-                   agree=[1 + sum(o["same"] for o in row["others"]), len(having)])
+        row.update(value=chosen.values[field], record=chosen, why=why)
         out.append(row)
+    for row in out:
+        fix = (corrections or {}).get(row["field"])
+        if fix:
+            _apply(row, fix, records)
     return out
 
 
-def snapshot(rows):
-    """The golden record as saved: records become {id, source, key, trust, updated_at} so it is plain JSON."""
-    side = lambda r: {"id": r.id, "source": r.source.name, "key": r.key, "trust": getattr(r, "trust", None),  # noqa: E731
-                      "updated_at": r.updated_at.isoformat() if r.updated_at else None} if r else None
-    return [{**x, "record": side(x["record"]), "others": [{**o, "record": side(o["record"])} for o in x["others"]]}
-            for x in rows]
+def _apply(row, fix, records):
+    """The approved correction becomes the value; every source value is listed as not chosen."""
+    from security.fields import display, reveal
+
+    field = row["field"]
+    plain = reveal(field, fix.value)
+    mine = normalize.identity(plain) if field in FINGERPRINTED else _clean(field, plain)
+    others = []
+    for r in records:
+        value = r.values.get(field)
+        if not value:
+            continue
+        same = (r.keys.get(field) == mine) if field in FINGERPRINTED else _clean(field, value) == mine
+        others.append({"record": r, "value": value, "same": bool(same),
+                       "why": "Same value" if same else "Not chosen: an approved correction wins"})
+    row.update(value=display(field, fix.value), record=None, rule="Approved correction", conflict=False,
+               correction=fix, others=others,
+               why=f"Corrected by {fix.proposed_by_name}, approved by {fix.decided_by_name} (evidence: {fix.evidence_ref})")
 
 
 def fingerprint(rows):
-    """What the golden record says, as one string: an approval stays valid only while this does not change."""
-    return "|".join(f"{r['field']}={r['value']}" for r in rows)
+    """What the golden record says, as one string: an approval stays valid only while this does not change.
+    A field in conflict is marked, so a merge that brings in a differing date of birth makes a new version even
+    when the chosen value stays the same (records without conflicts keep the fingerprint they always had)."""
+    return "|".join(f"{r['field']}={r['value']}" + ("!" if r.get("conflict") else "") for r in rows)

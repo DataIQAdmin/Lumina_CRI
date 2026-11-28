@@ -13,8 +13,7 @@ from django_tenants.utils import schema_context
 from rest_framework.test import APIClient
 
 from accounts.lockout import MAX_FAILURES, locked_for
-from ingestion.models import RawRecord, SourceRecord
-from mdm.models import Customer
+from ingestion.models import RawTable, RawRecord, SourceRecord
 from sources.models import Source, SyncRun
 
 
@@ -151,7 +150,7 @@ def test_push_stores_records_like_any_source(push):
     assert sent.json() == {"received": 2, "created": 2, "updated": 0}
     assert sorted(SourceRecord.objects.filter(source__code=code).values_list("name", flat=True)) == ["Asha Rao", "Bala Iyer"]
     assert "ABCPR1234K" not in json.dumps(RawRecord.objects.get(source_record_id="APP-1").payload)
-    assert Customer.objects.count() == 2
+    assert RawTable.objects.get(source__code=code, name="customers").rows == 2  # in the raw layer for matching
     assert SyncRun.objects.get(source__code=code).started_by.startswith("API key lum_")
 
 

@@ -11,7 +11,6 @@ from django.contrib.auth.models import Group, User
 from django.db import connection
 from rest_framework.test import APIClient
 
-from mdm.models import Customer
 from products.models import Holding
 from products.services import classify_status, classify_type, clean_amount
 
@@ -102,27 +101,6 @@ def connected(core_system):
     assert synced.status_code == 200, synced.json()
     assert synced.json()["accounts"] == 3
     return admin, code, run
-
-
-def _customer(name):
-    return next(c for c in Customer.objects.all() if c.golden_fields.get(field="name").value == name)
-
-
-def test_products_join_the_right_customer_with_amounts_for_front_line_roles(connected):
-    asha = _customer("Asha Rao")
-    body = _as("Relationship manager").get(f"/api/customers/{asha.id}/").json()["products"]
-    assert body["count"] == 2 and body["overdue"] == 1 and not body["amounts_hidden"]
-    assert body["deposits"] == "185000.50" and body["owed"] == "64000.00"
-    items = {i["type"]: i for i in body["items"]}
-    assert set(items) == {"savings", "credit_card"}
-    assert items["savings"]["account"] == "XX1234" and items["savings"]["balance"] == "185000.50"
-    assert items["credit_card"]["status"] == "overdue" and items["savings"]["opened_on"] == "2019-04-01"
-
-
-def test_stewards_see_products_but_not_amounts(connected):
-    body = _as("Data steward").get(f"/api/customers/{_customer('Asha Rao').id}/").json()["products"]
-    assert body["amounts_hidden"] and body["deposits"] is None
-    assert body["count"] == 2 and all(i["balance"] is None for i in body["items"])
 
 
 def test_full_account_numbers_are_never_stored(connected):

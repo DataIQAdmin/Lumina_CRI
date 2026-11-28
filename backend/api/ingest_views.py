@@ -22,7 +22,6 @@ from audit.models import AuditEvent
 from audit.services import record
 from ingestion.connectors.push import PUSH_FIELDS
 from ingestion.sync import ingest_records
-from mdm.services import build_customers
 from security import crypto
 from sources.models import Source
 
@@ -75,7 +74,6 @@ def ingest(request, code):
     prefix = source.config.get("key_prefix", "")
     with transaction.atomic():
         result = ingest_records(source, records, started_by=f"API key {prefix}")
-        build_customers()
     record(request, AuditEvent.SYNC_SOURCE, target=f"source {code}", username=f"API key {prefix}",
            received=len(records), created=result.created, updated=result.updated)
     return Response({"received": len(records), "created": result.created, "updated": result.updated},

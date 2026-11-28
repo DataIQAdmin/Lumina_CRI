@@ -19,9 +19,7 @@ from ingestion.clean import (
     clean_text,
 )
 from ingestion.places import clean_country, clean_residency
-from mdm.models import FIELDS, FieldCorrection, GoldenField
-from mdm.services import rebuild_golden_record
-from security.fields import compare_key, display, protect
+from security.fields import compare_key, protect
 
 
 class CorrectionError(ValueError):
@@ -82,8 +80,14 @@ def _clean_value(field, raw):
 
 
 @transaction.atomic
-def propose(customer, field, value, evidence_ref, reason, user):
-    if field not in FIELDS:
+def propose_for_person(person, field, value, evidence_ref, reason, user):
+    from matching.golden_store import latest
+    from matching.models import PersonCorrection, Profile
+    from matching.settings import GOLDEN_FIELDS
+
+    if not Profile.objects.filter(person=person).exists():
+        raise CorrectionError("No such customer.")
+    if field not in GOLDEN_FIELDS:
         raise CorrectionError("Unknown field.")
     evidence_ref = (evidence_ref or "").strip()
     reason = (reason or "").strip()
@@ -91,44 +95,43 @@ def propose(customer, field, value, evidence_ref, reason, user):
         raise CorrectionError("Give an evidence reference, e.g. a KYC form number or call ID.")
     if not reason:
         raise CorrectionError("Explain why the current value is wrong.")
-    if customer.corrections.filter(field=field, status=FieldCorrection.PENDING).exists():
+    if PersonCorrection.objects.filter(person=person, field=field, status=PersonCorrection.PENDING).exists():
         raise CorrectionError("A correction for this field is already waiting for approval.")
 
     cleaned = protect(field, _clean_value(field, value))  # PAN and CKYC are stored encrypted
-    current = GoldenField.objects.filter(customer=customer, field=field).values_list("value", flat=True).first()
-    if current and compare_key(field, current) == compare_key(field, cleaned):
+    record = latest(person)
+    current = record.items.filter(field=field).first() if record else None
+    if current and current.correction_id:
+        same = compare_key(field, current.correction.value) == compare_key(field, cleaned)
+    else:
+        same = bool(current and current.value) and field not in ("pan", "ckyc") and \
+            compare_key(field, current.value) == compare_key(field, cleaned)
+    if same:
         raise CorrectionError("That is already the value in the golden record.")
-
-    return FieldCorrection.objects.create(
-        customer=customer,
-        field=field,
-        value=cleaned,
-        previous_value=display(field, current) or "",  # identity numbers kept masked
-        evidence_ref=evidence_ref,
-        reason=reason,
-        proposed_by=user,
-        proposed_by_name=user.get_username(),
-    )
+    return PersonCorrection.objects.create(
+        person=person, field=field, value=cleaned, previous_value=current.value if current else "",
+        evidence_ref=evidence_ref, reason=reason, proposed_by=user, proposed_by_name=user.get_username())
 
 
 @transaction.atomic
-def decide(correction, approve, user, note=""):
-    correction = FieldCorrection.objects.select_for_update().get(pk=correction.pk)
-    if correction.status != FieldCorrection.PENDING:
+def decide_for_person(correction, approve, user, note=""):
+    from matching.golden_store import save_all
+    from matching.models import PersonCorrection
+
+    correction = PersonCorrection.objects.select_for_update().get(pk=correction.pk)
+    if correction.status != PersonCorrection.PENDING:
         raise CorrectionError(f"This correction was already {correction.status}.")
     if correction.proposed_by_id == user.id:
         raise CorrectionError("You cannot approve or reject your own correction. Another person must check it.")
     note = (note or "").strip()
     if not approve and not note:
         raise CorrectionError("Say why you are rejecting it, so the proposer can fix it.")
-
-    correction.status = FieldCorrection.APPROVED if approve else FieldCorrection.REJECTED
+    correction.status = PersonCorrection.APPROVED if approve else PersonCorrection.REJECTED
     correction.decided_by = user
     correction.decided_by_name = user.get_username()
     correction.decided_at = timezone.now()
     correction.decision_note = note
     correction.save()
-
     if approve:
-        rebuild_golden_record(correction.customer)
+        save_all([correction.person])
     return correction

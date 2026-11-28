@@ -1,10 +1,9 @@
 import { useState } from 'react'
 
 import { api } from '../../api/client'
-import type { MatchSettingsValues, SettingsPreview } from '../../api/types'
+import type { MatchSettingsValues } from '../../api/types'
 import { useApi } from '../../api/useApi'
 import { formatRelative } from '../../format'
-import { Dialog } from '../Dialog'
 import { Explain } from '../Explain'
 import { Icon } from '../Icon'
 import { Loader } from '../Loader'
@@ -22,19 +21,12 @@ const RULE_LABEL: Record<string, string> = {
 
 // Matching, trust score and golden record settings. Saving runs matching again, so every score and golden record
 // follows the new settings at once.
-// The trust score document's two weight sets: equal to start with, risk-based once the bank approves it.
-const PRESETS: { label: string; hint: string; weights: Record<string, number> }[] = [
-  { label: 'Equal, 20% each', hint: 'The starter model of the trust score document', weights: { uniqueness: 20, recency: 20, completeness: 20, consistency: 20, accuracy: 20 } },
-  { label: 'Risk-based', hint: 'More weight on uniqueness and accuracy: 25 / 10 / 15 / 20 / 30. Use after the bank approves it.', weights: { uniqueness: 25, recency: 10, completeness: 15, consistency: 20, accuracy: 30 } },
-]
-
 export function MatchSettings() {
   const toast = useToast()
   const data = useApi(() => api.matchSettings(), [])
   const [draft, setDraft] = useState<MatchSettingsValues | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [preview, setPreview] = useState<SettingsPreview | null>(null)
 
   if (data.error) return <ErrorAlert message={data.error} />
   if (!data.data) return <Loader kind="scan" label="Loading settings" />
@@ -58,23 +50,11 @@ export function MatchSettings() {
   const num = (v: string) => (v === '' ? 0 : Math.max(0, Math.round(Number(v)) || 0))
   const nameOf = (code: string) => d.sources.find((x) => x.code === code)?.name ?? code
 
-  const check = async () => {
-    setBusy(true)
-    setError(null)
-    try {
-      setPreview(await api.matchSettingsPreview(s))
-    } catch (e) {
-      setError((e as Error).message)
-    } finally {
-      setBusy(false)
-    }
-  }
   const save = async () => {
     setBusy(true)
     setError(null)
     try {
       const done = await api.saveMatchSettings(s)
-      setPreview(null)
       toast('success', `Settings saved and matching run again: ${n(done.summary.people)} people, ${n(done.summary.review + done.summary.conflicts)} to review.`)
       setDraft(null)
       data.reload()
@@ -97,7 +77,7 @@ export function MatchSettings() {
           </div>
           {edit && (
             <div className="row">
-              <button type="button" className="btn" disabled={busy} onClick={() => setDraft({ ...d.defaults, source_order: [] })}>
+              <button type="button" className="btn" disabled={busy} onClick={() => setDraft({ ...d.defaults, source_order: [], field_source: {} })}>
                 Reset to defaults
               </button>
               {dirty && (
@@ -105,15 +85,14 @@ export function MatchSettings() {
                   Undo changes
                 </button>
               )}
-              <button type="button" className="btn btn-primary" disabled={!dirty || busy || weightSum !== 100} onClick={check}>
-                {busy ? 'Working out the impact…' : 'Preview and save'}
+              <button type="button" className="btn btn-primary" disabled={!dirty || busy || weightSum !== 100} onClick={save}>
+                {busy ? 'Saving and matching…' : 'Save and run matching'}
               </button>
             </div>
           )}
         </div>
         {error && <p className="sx-error hm-empty">{error}</p>}
       </section>
-      {preview && <PreviewDialog preview={preview} busy={busy} onClose={() => setPreview(null)} onSave={save} />}
 
       <div className="st-grid">
         <section className="card">
@@ -148,19 +127,42 @@ export function MatchSettings() {
           <div className="hm-h">
             <h2>How each field is chosen</h2>
           </div>
+          <p className="muted text-sm st-note">A preferred source wins its field whenever it has a value; otherwise the rule decides.</p>
           <div className="st-rows">
             {d.golden_fields.map((f) => (
               <div key={f.key} className="st-row">
                 <span>{f.label}</span>
-                <Seg
-                  label={`How ${f.label} is chosen`}
-                  value={s.field_rules[f.key]}
-                  onChange={(v) => edit && set({ field_rules: { ...s.field_rules, [f.key]: v } })}
-                  options={[
-                    { value: 'order', label: 'Source order' },
-                    { value: 'recent', label: 'Most recent' },
-                  ]}
-                />
+                <span className="row">
+                  <select
+                    className="input"
+                    aria-label={`Preferred source for ${f.label}`}
+                    title="A preferred source wins this field whenever it has a value"
+                    disabled={!edit}
+                    value={s.field_source?.[f.key] ?? ''}
+                    onChange={(e) => {
+                      const next = { ...(s.field_source ?? {}) }
+                      if (e.target.value) next[f.key] = e.target.value
+                      else delete next[f.key]
+                      set({ field_source: next })
+                    }}
+                  >
+                    <option value="">No preferred source</option>
+                    {d.sources.map((x) => (
+                      <option key={x.code} value={x.code}>
+                        Prefer {x.name}
+                      </option>
+                    ))}
+                  </select>
+                  <Seg
+                    label={`How ${f.label} is chosen`}
+                    value={s.field_rules[f.key]}
+                    onChange={(v) => edit && set({ field_rules: { ...s.field_rules, [f.key]: v } })}
+                    options={[
+                      { value: 'order', label: 'Source order' },
+                      { value: 'recent', label: 'Most recent' },
+                    ]}
+                  />
+                </span>
               </div>
             ))}
           </div>
@@ -175,18 +177,6 @@ export function MatchSettings() {
             </h2>
             <span className={`text-sm ${weightSum === 100 ? 'muted' : 'is-bad-text'}`}>Weights add up to {weightSum}%</span>
           </div>
-          {edit && (
-            <div className="st-presets">
-              {PRESETS.map((p) => {
-                const on = d.rules.every((r) => s.weights[r] === p.weights[r])
-                return (
-                  <button key={p.label} type="button" className={`btn btn-sm${on ? ' is-on' : ''}`} aria-pressed={on} title={p.hint} onClick={() => set({ weights: { ...p.weights } })}>
-                    {p.label}
-                  </button>
-                )
-              })}
-            </div>
-          )}
           <div className="st-rows">
             {d.rules.map((r) => (
               <label key={r} className="st-row">
@@ -255,71 +245,5 @@ export function MatchSettings() {
         </p>
       )}
     </>
-  )
-}
-
-
-// What saving would change, worked out on the real data and then undone: the admin sees the impact before applying.
-function PreviewDialog({ preview: p, busy, onClose, onSave }: { preview: SettingsPreview; busy: boolean; onClose: () => void; onSave: () => void }) {
-  const nothing = p.band_changes === 0 && p.pair_changes === 0 && p.golden_changes === 0
-  return (
-    <Dialog
-      title="Before you save"
-      subtitle="Worked out on today's data. Nothing has changed yet."
-      onClose={onClose}
-      footer={
-        <>
-          <button type="button" className="btn" onClick={onClose}>
-            Keep editing
-          </button>
-          <button type="button" className="btn btn-primary" disabled={busy} onClick={onSave}>
-            {busy ? 'Saving and matching…' : 'Save and apply'}
-          </button>
-        </>
-      }
-    >
-      {nothing ? (
-        <p className="rd-lead">No record changes band, no match changes and no golden value changes.</p>
-      ) : (
-        <div className="st-impact">
-          <div className="hm-stats">
-            <div className="card hm-stat">
-              <span className="muted">Records changing band</span>
-              <b>{n(p.band_changes)}</b>
-              <span className="muted text-sm">of {n(p.records)}</span>
-            </div>
-            <div className="card hm-stat">
-              <span className="muted">Average trust</span>
-              <b>
-                {p.average.before ?? '—'} → {p.average.after ?? '—'}
-              </b>
-              <span className="muted text-sm">all records</span>
-            </div>
-            <div className="card hm-stat">
-              <span className="muted">Matches changing</span>
-              <b>{n(p.pair_changes)}</b>
-              <span className="muted text-sm">
-                people {n(p.people.before)} → {n(p.people.after)}
-              </span>
-            </div>
-            <div className="card hm-stat">
-              <span className="muted">Golden values changing</span>
-              <b>{n(p.golden_changes)}</b>
-              <span className="muted text-sm">fields across people</span>
-            </div>
-          </div>
-          {Object.keys(p.moves).length > 0 && (
-            <ul className="st-moves">
-              {Object.entries(p.moves).map(([move, count]) => (
-                <li key={move}>
-                  <span>{move}</span>
-                  <b>{n(count)}</b>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      )}
-    </Dialog>
   )
 }

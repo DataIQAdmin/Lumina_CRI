@@ -83,8 +83,12 @@ def records(request):
         size, page = 10, 1
     size = size if size in PAGE_SIZES else 10
     total = qs.count()
-    rows = qs.select_related("source", "customer_link").order_by("source__name", "source_record_id")
-    rows = rows[(page - 1) * size: page * size]
+    from matching.models import Profile
+
+    rows = list(qs.select_related("source").order_by("source__name", "source_record_id")[(page - 1) * size: page * size])
+    people = {(source, key): person for source, key, person in Profile.objects.filter(
+        source_id__in={r.source_id for r in rows}, key__in={r.source_record_id for r in rows}).exclude(person="")
+        .values_list("source_id", "key", "person")}
     pii = can(request.user, "view_pii")
     results = []
     for r in rows:
@@ -93,10 +97,10 @@ def records(request):
             for field in MASKERS:
                 if values.get(field):
                     values[field] = mask(field, values[field])
-        link = getattr(r, "customer_link", None)
+        person = people.get((r.source_id, r.source_record_id))
         results.append({
             "id": r.id, "source_code": r.source.code, "source_name": r.source.name,
             "record_id": r.source_record_id, "values": values, "checks": r.profile,
-            "customer": {"id": link.customer_id, "code": f"C-{10000 + link.customer_id}"} if link else None,
+            "customer": {"id": None, "code": person} if person else None,  # the person matching built
         })
     return Response({"count": total, "page": page, "page_size": size, "results": results, "masked": not pii})

@@ -24,6 +24,6 @@ class BaseConnector:
         raise NotImplementedError
 
     def to_standard(self, raw):
-        """Return a dict with Lumina's standard keys (see mdm.models.FIELDS) plus source_updated_at.
+        """Return a dict with Lumina's standard keys (see ingestion.fields.STANDARD_FIELDS) plus source_updated_at.
         Keys the source does not have can be left out."""
         raise NotImplementedError

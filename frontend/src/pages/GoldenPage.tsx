@@ -4,8 +4,9 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api } from '../api/client'
 import type { PersonDetail } from '../api/types'
 import { useApi } from '../api/useApi'
-import { TrustDetail } from '../components/customers/TrustDetail'
-import { BAND_TONE } from '../components/customers/TrustTab'
+import { CorrectionsCard } from '../components/customers/CorrectionsCard'
+import { QualityCard } from '../components/customers/Quality'
+import { BAND_TONE, RulesTable } from '../components/customers/TrustTab'
 import { Dialog } from '../components/Dialog'
 import { Bar } from '../components/dq/kit'
 import { Explain } from '../components/Explain'
@@ -13,11 +14,18 @@ import { Icon } from '../components/Icon'
 import { Loader } from '../components/Loader'
 import { n, Pill } from '../components/Lx'
 import { useToast } from '../components/Toasts'
-import { Avatar, ErrorAlert } from '../components/ui'
+import { ErrorAlert } from '../components/ui'
 import { formatRelative } from '../format'
 
+const VERSION_TONE: Record<string, 'ok' | 'warn' | 'bad' | 'plain'> = {
+  draft: 'warn', approved: 'ok', stale: 'bad', superseded: 'plain', retired: 'plain',
+}
+const VERSION_TEXT: Record<string, string> = {
+  draft: 'Draft', approved: 'Approved', stale: 'Changed since approval', superseded: 'Replaced', retired: 'Retired',
+}
+
 const HOW =
-  'Each field is chosen on its own, from clean values only. Name, date of birth, gender, PAN and Aadhaar come from the first source in source order. Mobile and email come from the record updated last. The address, city, state and pincode come together from the most recently updated address, so an address is never stitched from two places. Press "Why?" on any field to see every value and why it was or was not chosen.'
+  'Each field is chosen on its own. Name, date of birth, gender, PAN and Aadhaar come from the first source in source order (core banking first). Mobile and email come from the record updated last. The address, city, state and pincode come together from the most recently updated address, so an address is never stitched from two places.'
 
 // A person's golden record: the best value of each field with where it came from and why, the values that were
 // not chosen and why, and every record behind it with its trust score.
@@ -69,53 +77,49 @@ export function GoldenPage() {
       <nav className="dq-trail" aria-label="You are here">
         <Link to="/customers">Customers</Link>
         <Icon name="chevron-right" size={13} />
-        <b>{p.name}</b>
+        <b>{p.name || p.person}</b>
       </nav>
       <header className="page-header gd-head">
-        <Avatar name={p.name_from === 'id' ? '#' : p.name} large />
+        <div className={`tr-big is-${BAND_TONE[p.band] ?? 'plain'}`}>
+          <b>{p.score ?? '—'}</b>
+          <span>{p.band}</span>
+        </div>
         <div className="page-header-text">
-          <h1>{p.name}</h1>
-          <p className="gd-status">
-            {p.approval?.current ? (
-              <Pill tone="ok">Approved by {p.approval.by} {formatRelative(p.approval.at)}</Pill>
-            ) : p.approval ? (
-              <Pill tone="warn">Changed since {p.approval.by} approved it</Pill>
+          <h1>{p.name || 'No name'}</h1>
+          <p>
+            {p.person} · found in {p.records.length} record{p.records.length === 1 ? '' : 's'} ·{' '}
+            {p.approval ? (
+              p.approval.current ? (
+                <span className="is-good-text">
+                  Approved by {p.approval.by} {formatRelative(p.approval.at)}
+                </span>
+              ) : (
+                <span className="is-bad-text">Changed since {p.approval.by} approved it</span>
+              )
             ) : (
-              <Pill tone="plain">Proposed</Pill>
+              'Not approved yet'
             )}
-            <span className="muted text-sm">
-              Found in {p.records.length} system record{p.records.length === 1 ? '' : 's'}
-              {p.name_from === 'raw' && ' · the name fails its rule in every system'}
-              {p.name_from === 'id' && ' · no system holds a name'}
-            </span>
           </p>
         </div>
-        <div className="gd-score">
-          <div className={`tx-ring is-${BAND_TONE[p.band] ?? 'plain'}`} style={{ ['--v' as string]: p.score ?? 0 }}>
-            <b>{p.score ?? '—'}</b>
-          </div>
-          <span className="cu-side">
-            <b>{p.band || 'Not scored'}</b>
-            <small>trust score</small>
-          </span>
-        </div>
         {p.can_decide && (
-          <button
-            type="button"
-            className="btn btn-primary"
-            disabled={busy || conflicts.length > 0 || !!p.approval?.current}
-            title={conflicts.length ? 'Settle the differing details first' : undefined}
-            onClick={approve}
-          >
-            <Icon name="check" size={15} /> {p.approval?.current ? 'Approved' : 'Approve'}
-          </button>
+          <div className="row">
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={busy || conflicts.length > 0 || !!p.approval?.current}
+              title={conflicts.length ? 'Settle the differing details first' : undefined}
+              onClick={approve}
+            >
+              <Icon name="check" size={15} /> {p.approval?.current ? 'Approved' : 'Approve'}
+            </button>
+          </div>
         )}
       </header>
 
       {(p.holds.length > 0 || conflicts.length > 0) && (
         <p className="dq-why is-bad">
-          <b>Needs review.</b> {[...p.holds, ...conflicts.map((c) => `${c.label} differs between sources`)].join('. ')}. Settle it by keeping a record
-          apart, or by fixing the value at its source.
+          {[...p.holds, ...conflicts.map((c) => `${c.label} differs between sources`)].join('. ')}. A person must settle this: keep a record apart, or fix
+          the value at its source.
         </p>
       )}
 
@@ -137,8 +141,7 @@ export function GoldenPage() {
                 <th style={{ width: 150 }}>Field</th>
                 <th>Value</th>
                 <th>From</th>
-                <th>Sources agree</th>
-                <th aria-label="Why" />
+                <th>Why</th>
               </tr>
             </thead>
             <tbody>
@@ -149,6 +152,39 @@ export function GoldenPage() {
           </table>
         </div>
       </section>
+
+      {p.dq?.detail && (
+        <QualityCard dq={p.dq} labels={Object.fromEntries(p.golden.map((g) => [g.field, g.label]))} />
+      )}
+
+      <CorrectionsCard p={p} onChanged={data.reload} />
+
+      {p.versions && p.versions.length > 0 && (
+        <section className="card">
+          <div className="hm-h">
+            <h2>Versions</h2>
+            <span className="muted text-sm">A new version is saved only when a value changes</span>
+          </div>
+          {p.versions.map((v) => (
+            <div key={v.version} className="hm-row">
+              <span className="hm-ic is-acc">
+                <Icon name="history" size={16} />
+              </span>
+              <div className="hm-grow">
+                <b>
+                  Version {v.version} <Pill tone={VERSION_TONE[v.status]}>{VERSION_TEXT[v.status]}</Pill>
+                </b>
+                <span className="muted text-sm">
+                  Built {formatRelative(v.built_at)}
+                  {v.approved_by && ` · approved by ${v.approved_by}`}
+                  {v.changed.length > 0 ? ` · changed: ${v.changed.join(', ')}` : v.version > 1 ? '' : ' · first version'}
+                  {v.quality !== null && ` · quality ${v.quality}`}
+                </span>
+              </div>
+            </div>
+          ))}
+        </section>
+      )}
 
       <section className="card">
         <div className="hm-h">
@@ -180,7 +216,7 @@ export function GoldenPage() {
               <Pill tone={BAND_TONE[r.band] ?? 'plain'}>{r.band}</Pill>
             </span>
             <button type="button" className="btn btn-sm" onClick={() => setTrust(i)}>
-              Why this score?
+              Trust details
             </button>
             {p.can_decide && p.records.length > 1 && (
               <button type="button" className="btn btn-sm btn-ghost" onClick={() => setApart(r)}>
@@ -192,8 +228,9 @@ export function GoldenPage() {
       </section>
 
       {trust !== null && (
-        <Dialog size="lg" title={`${p.records[trust].source} · ${p.records[trust].key}`} subtitle="How this record's trust score was worked out" onClose={() => setTrust(null)}>
-          <TrustDetail record={p.records[trust]} weights={p.weights} />
+        <Dialog size="lg" title={`${p.records[trust].source} · ${p.records[trust].key}`} subtitle={`Trust score ${p.records[trust].trust} · ${p.records[trust].band}`} onClose={() => setTrust(null)}>
+          {p.records[trust].holds.length > 0 && <p className="dq-why is-bad">{p.records[trust].holds.join('. ')}. This keeps the band at Review at best.</p>}
+          <RulesTable record={p.records[trust]} weights={p.weights} />
         </Dialog>
       )}
       {apart && (
@@ -225,14 +262,12 @@ export function GoldenPage() {
 }
 
 function GoldenRow({ g }: { g: PersonDetail['golden'][number] }) {
-  const [open, setOpen] = useState(false)
-  const [agree, of] = g.agree ?? [g.value ? 1 + g.others.filter((o) => o.same).length : 0, g.value ? 1 + g.others.length : 0]
-  const tone = g.conflict ? 'bad' : of === 0 ? 'plain' : agree === of ? 'ok' : 'warn'
   return (
     <>
-      <tr className={g.conflict ? 'is-conflict' : undefined}>
+      <tr className={`${g.conflict ? 'is-conflict' : ''}${g.others.length ? ' has-others' : ''}`}>
         <td className="is-main">
           <b>{g.label}</b>
+          <small className="gd-rule">{g.rule}</small>
         </td>
         <td data-label="Value">{g.value ? <code className="gd-value">{g.value}</code> : <span className="muted">Missing</span>}</td>
         <td data-label="From">
@@ -245,58 +280,26 @@ function GoldenRow({ g }: { g: PersonDetail['golden'][number] }) {
             <span className="muted">—</span>
           )}
         </td>
-        <td data-label="Sources agree">
-          {g.conflict ? (
-            <Pill tone="bad">Needs a person</Pill>
-          ) : of ? (
-            <span className="gd-agree">
-              <Pill tone={tone}>
-                {agree} of {of}
-              </Pill>
-            </span>
-          ) : (
-            <span className="muted">—</span>
-          )}
-        </td>
-        <td className="dq-go">
-          {g.value && (
-            <button type="button" className="btn btn-sm btn-ghost gd-why-btn" aria-expanded={open} onClick={() => setOpen(!open)}>
-              {open ? 'Hide' : 'Why?'}
-            </button>
-          )}
+        <td data-label="Why" className="text-sm">
+          {g.conflict && <Pill tone="bad">Needs a person</Pill>} {g.why}
         </td>
       </tr>
-      {open && (
-        <tr className="gd-detail">
-          <td colSpan={5}>
-            <div className="gd-detail-box">
-              <span className="text-sm">
-                <b>{g.rule}:</b> {g.why}
-              </span>
-              <div className="gd-cands">
-                {g.record && (
-                  <div className="gd-cand is-chosen">
-                    <span>
-                      <b>{g.record.source}</b> <small className="muted">{g.record.key}</small>
-                    </span>
-                    <code>{g.value}</code>
-                    <span className="text-sm">Chosen</span>
-                  </div>
-                )}
-                {g.others.map((o) => (
-                  <div key={o.record.id} className={`gd-cand${!o.same && g.conflict ? ' is-conflict' : ''}`}>
-                    <span>
-                      <b>{o.record.source}</b> <small className="muted">{o.record.key}</small>
-                    </span>
-                    <code>{o.value}</code>
-                    <span className="muted text-sm">{o.why}</span>
-                  </div>
-                ))}
-              </div>
-            </div>
+      {g.others.map((o) => (
+        <tr key={`${g.field}:${o.record.id}`} className={`gd-other${o.same ? ' is-same' : ''}${!o.same && g.conflict ? ' is-conflict' : ''}`}>
+          <td className="muted text-sm">↳ also</td>
+          <td data-label="Also">
+            <code className="gd-value is-muted">{o.value}</code>
           </td>
+          <td data-label="From">
+            <span className="cu-side">
+              <small>
+                {o.record.source} · {o.record.key}
+              </small>
+            </span>
+          </td>
+          <td data-label="Why" className="muted text-sm">{o.why}</td>
         </tr>
-      )}
+      ))}
     </>
   )
 }

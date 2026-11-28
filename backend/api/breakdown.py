@@ -3,6 +3,8 @@ status, country, residency, KYC risk, source systems, gender, age band), counted
 any mix of them. Values of one fact are alternatives (OR); different facts must all hold (AND).
 
 Counts only: no names or numbers leave here. KYC risk is shown only to roles that may see compliance details.
+
+Counts people: the golden records built by matching (matching/), one per customer ID.
 """
 
 from collections import Counter
@@ -11,7 +13,10 @@ from datetime import date
 from accounts.roles import can
 from compliance.models import KycRecord
 from compliance.services import today
-from mdm.models import Customer, CustomerLink, GoldenField
+from matching.golden_store import LIVE, pan_hash_of
+from matching.models import GoldenRecord, GoldenValue, Profile
+from matching.settings import current as matching_settings
+from matching.trust import person_score
 
 UNKNOWN = "unknown"
 DIMENSIONS = [
@@ -20,7 +25,8 @@ DIMENSIONS = [
 ]
 # Fixed order and labels for facts with a known set of values; country and source come from the data.
 ORDER = {
-    "score": [("high", "High (80+)"), ("medium", "Medium (60-79)"), ("low", "Low (under 60)"), ("none", "No score")],
+    # Trust bands of people (matching/trust.py).
+    "score": [("high", "High"), ("good", "Good"), ("review", "Review"), ("low", "Low (quarantine)"), ("none", "No score")],
     "kyc": [("verified", "Verified"), ("due_soon", "Due soon"), ("overdue", "Overdue"), ("no_record", "No KYC record")],
     "residency": [("Resident", "Resident"), ("NRI", "NRI"), ("Foreign national", "Foreign national"),
                   (UNKNOWN, "Not known")],
@@ -30,12 +36,6 @@ ORDER = {
             (UNKNOWN, "Not known")],
 }
 TOP_COUNTRIES = 8
-
-
-def _band(score):
-    if score is None:
-        return "none"
-    return "high" if score >= 0.8 else "medium" if score >= 0.6 else "low"
 
 
 def _age(dob, on):
@@ -53,41 +53,63 @@ def dimensions_for(user):
     return [(k, label) for k, label in DIMENSIONS if k != "risk" or can(user, "view_compliance")]
 
 
-def customer_facts():
-    """[{id, score, kyc, country, residency, risk, source: {codes}, gender, age}] for every visible customer,
-    plus {source code: name}. A handful of queries whatever the number of customers."""
+def people_facts():
+    """[{id, score, kyc, country, residency, risk, source: {codes}, gender, age}] for every person matching built,
+    from their saved golden record, plus {source code: name}. id is the customer ID, e.g. "C-10001"."""
     on = today()
-    visible = Customer.objects.visible()
-    rows = list(visible.values("id", "trust_score", "pan_hash"))
+    bands = matching_settings()["bands"]
+    profiles, names = {}, {}
+    for p in Profile.objects.select_related("source").filter(source__enabled=True).exclude(person=""):
+        profiles.setdefault(p.person, []).append(p)
+        names[p.source.code] = p.source.name
     golden = {}
-    for g in GoldenField.objects.filter(customer__in=visible, field__in=["country", "residency", "gender", "dob"]
-                                        ).values("customer_id", "field", "value"):
-        golden.setdefault(g["customer_id"], {})[g["field"]] = g["value"]
-    sources, names = {}, {}
-    links = CustomerLink.objects.filter(customer__in=visible, source_record__active=True,
-                                        source_record__source__enabled=True)
-    for link in links.values("customer_id", "source_record__source__code", "source_record__source__name"):
-        code = link["source_record__source__code"]
-        sources.setdefault(link["customer_id"], set()).add(code)
-        names[code] = link["source_record__source__name"]
+    live = GoldenRecord.objects.filter(person__in=profiles, status__in=LIVE)
+    for v in GoldenValue.objects.filter(record__in=live, field__in=["country", "residency", "gender", "dob"]
+                                        ).values("record__person", "field", "value"):
+        golden.setdefault(v["record__person"], {})[v["field"]] = v["value"]
     kyc = {k.pan_hash: k for k in KycRecord.objects.all()}
 
     facts = []
-    for r in rows:
-        mine = golden.get(r["id"], {})
-        record = kyc.get(r["pan_hash"]) if r["pan_hash"] else None
+    for person, mine in profiles.items():
+        values = golden.get(person, {})
+        _, band, _ = person_score(mine, bands)
+        pan = pan_hash_of(person, mine)
+        record = kyc.get(pan) if pan else None
         facts.append({
-            "id": r["id"],
-            "score": _band(r["trust_score"]),
+            "id": person,
+            "score": band.lower() if band else "none",
             "kyc": record.status(on) if record else "no_record",
             "risk": record.risk if record else "no_record",
-            "country": mine.get("country") or UNKNOWN,
-            "residency": mine.get("residency") or UNKNOWN,
-            "gender": mine.get("gender") or UNKNOWN,
-            "age": _age(mine.get("dob"), on),
-            "source": sources.get(r["id"], set()),
+            "country": _country(values.get("country")) or UNKNOWN,
+            "residency": _residency(values.get("residency")) or UNKNOWN,
+            "gender": _gender(values.get("gender")) or UNKNOWN,
+            "age": _age(_iso(values.get("dob")), on),
+            "source": {p.source.code for p in mine},
         })
     return facts, names
+
+
+def _country(value):
+    from ingestion.places import clean_country
+
+    return clean_country(value) if value else ""
+
+
+def _residency(value):
+    from ingestion.places import clean_residency
+
+    return clean_residency(value) if value else ""
+
+
+def _gender(value):
+    first = (value or "").strip().lower()[:1]
+    return {"m": "Male", "f": "Female", "o": "Other", "t": "Other"}.get(first, "")
+
+
+def _iso(value):
+    from matching.normalize import day
+
+    return day(value) if value else None
 
 
 def wanted_filters(params, user):
@@ -114,15 +136,16 @@ def matches(fact, wanted):
     return True
 
 
-def _groups(facts, by, names):
+def _groups(facts, by, names, order=None):
     counts = Counter()
     for f in facts:
         if by == "source":
             counts.update(f["source"] or {UNKNOWN})
         else:
             counts[f[by]] += 1
-    if by in ORDER:
-        return [{"key": k, "label": label, "count": counts.get(k, 0)} for k, label in ORDER[by]]
+    order = order or ORDER
+    if by in order:
+        return [{"key": k, "label": label, "count": counts.get(k, 0)} for k, label in order[by]]
     if by == "source":
         return sorted(({"key": k, "label": names.get(k, "No source"), "count": n} for k, n in counts.items()),
                       key=lambda g: (-g["count"], g["label"]))
@@ -143,7 +166,7 @@ def breakdown(params, user):
     by = params.get("by") or "score"
     if by not in {k for k, _ in dims}:
         by = "score"
-    facts, names = customer_facts()
+    facts, names = people_facts()
     wanted = wanted_filters(params, user)
     chosen = [f for f in facts if matches(f, wanted)]
     total = len(chosen)
@@ -163,12 +186,3 @@ def breakdown(params, user):
         "dimensions": [{"key": k, "label": label} for k, label in dims],
         "options": options,
     }
-
-
-def filtered_ids(params, user):
-    """IDs of the customers the super filter keeps, or None when no filter is set."""
-    wanted = wanted_filters(params, user)
-    if not wanted:
-        return None
-    facts, _ = customer_facts()
-    return [f["id"] for f in facts if matches(f, wanted)]

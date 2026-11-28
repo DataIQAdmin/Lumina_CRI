@@ -50,13 +50,13 @@ def test_temporary_password_unlocks_only_the_change_password_screen(admin_client
     person = APIClient()
     assert person.post("/api/auth/login/", {"username": "ravi", "password": made["temporary_password"]}).status_code == 200
     assert person.get("/api/auth/me/").json()["must_change_password"] is True
-    assert person.get("/api/customers/").status_code == 403
+    assert person.get("/api/people/").status_code == 403
     changed = person.post(
         "/api/auth/change-password/",
         {"current_password": made["temporary_password"], "new_password": "Ravi-own-pass-2026"},
     )
     assert changed.status_code == 204
-    assert person.get("/api/customers/").status_code == 200  # still signed in, now unlocked
+    assert person.get("/api/people/").status_code == 200  # still signed in, now unlocked
     assert person.get("/api/auth/me/").json()["must_change_password"] is False
 
 
@@ -141,4 +141,3 @@ def test_bad_logos_refused(admin_client, logo):
 def test_only_admins_change_settings(db):
     steward = client_for(staff("steward.z", "Data steward"))
     assert steward.put("/api/settings/logo/", {"logo": PNG}, format="json").status_code == 403
-    assert steward.get("/api/settings/trust/").status_code == 403

@@ -3,7 +3,7 @@ from django.core.management import call_command
 from django.core.management.base import BaseCommand
 from django_tenants.utils import schema_context
 
-from mdm.models import Customer
+from ingestion.models import SourceRecord
 from tenants.models import Domain, Tenant
 
 # The demo organizations. code = schema name = what people type at sign-in = /t/<code>/ in addresses.
@@ -27,7 +27,6 @@ def load_demo_data(code, stdout):
             call_command("load_fake_flexcube", stdout=stdout)
             for source in ["flexcube", "salesforce", "branch_csv"]:
                 call_command("sync", source, stdout=stdout)
-            call_command("build_customers", stdout=stdout)
             call_command("sync_compliance", stdout=stdout)
 
 
@@ -50,7 +49,7 @@ class Command(BaseCommand):
             Domain.objects.get_or_create(domain=code, defaults={"tenant": tenant, "is_primary": True})
 
             with schema_context(code):
-                has_data = Customer.objects.exists()
+                has_data = SourceRecord.objects.exists()
             if no_data or has_data:
                 self.stdout.write(f"{name}: {'data already loaded' if has_data else 'no data requested'}.")
             else:

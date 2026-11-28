@@ -9,7 +9,7 @@ import { Loader } from '../components/Loader'
 import { useToast } from '../components/Toasts'
 import { EmptyState, ErrorAlert } from '../components/ui'
 
-// Map fields: for each source, which silver column holds the customer's name, date of birth, PAN and so on.
+// Field mapping: for each source, which silver column holds the customer's name, date of birth, PAN and so on.
 // Matching, trust scores and golden records read silver data through this mapping; silver itself is not changed.
 export function FieldMappingPage() {
   const toast = useToast()
@@ -20,18 +20,18 @@ export function FieldMappingPage() {
 
   const trail = (
     <nav className="dq-trail" aria-label="You are here">
-      <Link to="/customers">Customers</Link>
+      <Link to="/sources">Sources</Link>
       <Icon name="chevron-right" size={13} />
       {chosen ? (
         <>
           <button type="button" className="link" onClick={() => setParams({})}>
-            Map fields
+            Field mapping
           </button>
           <Icon name="chevron-right" size={13} />
           <b>{chosen.name}</b>
         </>
       ) : (
-        <b>Map fields</b>
+        <b>Field mapping</b>
       )}
     </nav>
   )
@@ -43,7 +43,7 @@ export function FieldMappingPage() {
     return (
       <>
         {trail}
-        <Head title={`Map fields of ${chosen.name}`} text="Tell Lumina which column holds each customer detail. Only clean silver rows are read." />
+        <Head title={`Field mapping of ${chosen.name}`} text="Tell Lumina which column holds each customer detail. Only clean silver rows are read." />
         <MapStep
           code={chosen.code}
           source={chosen.name}
@@ -61,7 +61,7 @@ export function FieldMappingPage() {
   return (
     <>
       {trail}
-      <Head title="Map fields" text="Once per source: which column holds the name, date of birth, PAN, Aadhaar, mobile, email and address. Matching and trust scores use this." />
+      <Head title="Field mapping" text="Once per source: which column holds the name, date of birth, PAN, Aadhaar, mobile, email and address. Matching and trust scores use this." />
       <section className="card">
         {list.length === 0 ? (
           <EmptyState icon="connectors" title="No sources yet">

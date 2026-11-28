@@ -12,9 +12,9 @@ from accounts.roles import can
 from audit.models import AuditEvent
 from audit.services import record
 from matching import service
-from matching import golden
+from matching import golden_store
 from matching.settings import SettingsError, current, clean as clean_settings, GOLDEN_FIELDS, GOLDEN_LABELS, RULES
-from matching.models import GoldenApproval, GoldenRecord, MatchPair, MatchRun, Profile
+from matching.models import GoldenRecord, MatchPair, MatchRun, PersonCorrection, Profile
 from matching.score import LABELS as MATCH_LABELS
 from matching.trust import person_score
 
@@ -32,7 +32,7 @@ def _side(p):
 def _pair(p, full=False):
     out = {"id": p.id, "score": p.score, "status": p.status, "conflicts": p.conflicts, "a": _side(p.a), "b": _side(p.b),
            "same": [r["label"] for r in p.points if r["result"] == "same"], "decided_by": p.decided_by,
-           "decided_at": p.decided_at, "settings_version": p.settings_version}
+           "decided_at": p.decided_at}
     if full:
         out["points"] = p.points
         out["a"]["updated_at"] = p.a.updated_at
@@ -46,7 +46,12 @@ def summary(request):
     """GET /api/match/  What the last matching run found, and the scoring rules."""
     last = MatchRun.objects.first()
     settings = current()
+    # Sources switched on but with no field mapping: matching cannot read them, so their customers are missing.
+    from sources.models import Source
+
+    unmapped = Source.objects.filter(enabled=True, field_maps__isnull=True).order_by("name")
     return Response({"summary": service.summarize(), "ran_at": last.ran_at if last else None,
+                     "unmapped": [{"code": x.code, "name": x.name} for x in unmapped],
                      "ran_by": last.ran_by if last else "", "points": settings["points"], "auto": settings["auto"],
                      "review": settings["review"],
                      "can_run": can(request.user, "manage_sources"), "can_decide": can(request.user, "decide_matches")})
@@ -126,86 +131,102 @@ def _people():
 
 def _person(person, profiles, pii, bands=None):
     score, band, holds = person_score(profiles, bands)
-    # The clean name first; else the name a source holds even if it fails its rule; else the customer's ID.
     named = next((p.values.get("name") for p in profiles if p.values.get("name")), "")
-    named_from = "clean" if named else ""
-    if not named:
-        named = next(((p.raw or {}).get("name", {}).get("value", "") for p in profiles if (p.raw or {}).get("name", {}).get("value")), "")
-        named_from = "raw" if named else "id"
-    if not named:
-        named = f"Customer {profiles[0].key}" if profiles else person
-    return {"person": person, "name": named, "name_from": named_from, "score": score, "band": band, "holds": holds,
+    return {"person": person, "name": named, "score": score, "band": band, "holds": holds,
             "sources": [{"source": p.source.name, "key": p.key, "score": p.trust, "band": p.band} for p in profiles]}
 
 
 @api_view(["GET"])
 @permission_classes([HasRole])
 def people(request):
-    """GET /api/people/?band=High|Good|Review|Low&q=&sort=name|low|high&page=1  Every person with their trust score."""
+    """GET /api/people/?band=High|Good|Review|Low&q=&dim=&below=&page=1  Every person with their trust score and the
+    data quality of their golden record, lowest score first. dim (a quality dimension or "overall") with below
+    keeps those scoring under it; below defaults to the setting quality_min."""
     groups = _people()
     settings = current()
     everyone = [_person(k, v, True, settings["bands"]) for k, v in groups.items()]
-    approvals = {a.person: a for a in GoldenApproval.objects.filter(person__in=groups)}
-    stored = dict(GoldenRecord.objects.filter(person__in=groups).values_list("person", "rows"))
+    newest = {}
+    for r in GoldenRecord.objects.filter(person__in=groups).only("person", "version", "status", "dq").order_by("person", "-version"):
+        newest.setdefault(r.person, r)
+    from matching.quality import DIMENSIONS
+
     for x in everyone:
-        a = approvals.get(x["person"])
-        rows = stored.get(x["person"])
-        x["approved"] = bool(a and rows is not None) and a.fingerprint == golden.fingerprint(rows)
+        x["approved"] = getattr(newest.get(x["person"]), "status", "") == GoldenRecord.APPROVED
+        dq = getattr(newest.get(x["person"]), "dq", None) or {}
+        x["quality"] = dq.get("overall")
+        x["dq"] = {d: dq.get(d) for d in DIMENSIONS}
     bands = {b: sum(1 for x in everyone if x["band"] == b) for b in ("High", "Good", "Review", "Low")}
     band = request.query_params.get("band", "")
     q = request.query_params.get("q", "").strip().lower()
-    shown = [x for x in everyone if (not band or x["band"] == band)
+    # ?dim=accuracy&below=70: only people whose golden record scores below 70 on that dimension
+    dim = request.query_params.get("dim", "")
+    dim = dim if dim in DIMENSIONS or dim == "overall" else ""
+    try:
+        below = int(request.query_params.get("below", "")) if dim else None
+    except ValueError:
+        below = None
+    below = settings["quality_min"] if dim and below is None else below
+
+    def low(x):
+        value = x["quality"] if dim == "overall" else x["dq"].get(dim)
+        return value is not None and value < below
+
+    shown = [x for x in everyone if (not band or x["band"] == band) and (not dim or low(x))
              and (not q or q in x["name"].lower() or any(q in s["key"].lower() for s in x["sources"]))]
-    order = request.query_params.get("sort", "name")
-    if order == "low":
-        shown.sort(key=lambda x: (x["score"] if x["score"] is not None else -1, x["name"].lower()))
-    elif order == "high":
-        shown.sort(key=lambda x: (-(x["score"] if x["score"] is not None else -1), x["name"].lower()))
-    else:  # by name; customers known only by their ID come last
-        shown.sort(key=lambda x: (x["name_from"] == "id", x["name"].lower()))
+    shown.sort(key=lambda x: (x["score"] if x["score"] is not None else -1, x["name"]))
     try:
         page = max(int(request.query_params.get("page", 1)), 1)
     except ValueError:
         page = 1
     return Response({"bands": bands, "count": len(shown), "weights": settings["weights"], "limits": settings["bands"], "page": page, "page_size": PAGE,
+                     "quality_min": settings["quality_min"],
                      "average": round(sum(x["score"] or 0 for x in everyone) / len(everyone)) if everyone else None,
                      "results": shown[(page - 1) * PAGE: page * PAGE]})
 
 
-def _hidden(field, value, pii):
-    return value if pii or field == "name" or not value else "Hidden"
-
-
-def _parts(parts, pii):
-    """The five checks with their evidence; identity and contact values hidden from people without PII access."""
-    if pii or not parts:
-        return parts
-    out = {}
-    for rule, part in parts.items():
-        evidence = dict(part.get("evidence") or {})
-        if "fields" in evidence:
-            evidence["fields"] = [{**f, **{k: _hidden(f["field"], f[k], False) for k in ("mine", "majority", "value") if k in f},
-                                   "others": [{**o, "value": _hidden(f["field"], o["value"], False)} for o in f.get("others", [])]}
-                                  for f in evidence["fields"]]
-        out[rule] = {**part, "evidence": evidence}
-    return out
-
-
 def _record(p, pii):
-    return {"id": p.id, "source": p.source.name, "key": p.key, "trust": p.trust, "band": p.band,
-            "parts": _parts(p.parts, pii), "settings_version": p.settings_version,
+    return {"id": p.id, "source": p.source.name, "key": p.key, "trust": p.trust, "band": p.band, "parts": p.parts,
             "holds": p.holds, "rows": p.rows, "updated_at": p.updated_at,
             "values": p.values if pii else {"name": p.values.get("name", "")}}
 
 
-def _golden_json(rows, pii):
-    """Saved golden rows (records as dicts) or freshly built ones (records as Profiles), for the screen."""
+def _golden_json(record, pii):
+    """The saved golden record, field by field, as the screens show it."""
     hide = lambda field, value: value if pii or field == "name" else "Hidden"  # noqa: E731
-    side = lambda r: (r if isinstance(r, dict) else {"id": r.id, "source": r.source.name, "key": r.key}) if r else None  # noqa: E731
-    return [{"field": x["field"], "label": x["label"], "rule": x["rule"], "value": hide(x["field"], x["value"]) if x["value"] else "",
-             "record": side(x["record"]), "why": x["why"], "conflict": x["conflict"], "agree": x.get("agree"),
-             "others": [{"record": side(o["record"]), "value": hide(x["field"], o["value"]), "why": o["why"], "same": o["same"]}
-                        for o in x["others"]]} for x in rows]
+    side = lambda o: {"id": o["profile"], "source": o["source"], "key": o["key"]}  # noqa: E731
+    return [{"field": v.field, "label": v.label, "rule": v.rule, "value": hide(v.field, v.value) if v.value else "",
+             "record": {"id": v.profile_id, "source": v.source_name, "key": v.source_key} if v.source_key else None,
+             "why": v.why, "conflict": v.conflict,
+             "others": [{"record": side(o), "value": hide(v.field, o["value"]), "why": o["why"], "same": o["same"]}
+                        for o in v.others]} for v in record.items.all()]
+
+
+def _versions(person):
+    """Every saved version, newest first, with the fields that changed from the version before it."""
+    from matching.models import GoldenValue
+
+    records = list(GoldenRecord.objects.filter(person=person).order_by("version"))
+    values = {}
+    for record_id, field, label, value in GoldenValue.objects.filter(record__in=records).values_list(
+            "record_id", "field", "label", "value"):
+        values.setdefault(record_id, {})[field] = (label, value)
+    out, before = [], None
+    for r in records:
+        now = values.get(r.id, {})
+        changed = [] if before is None else [now.get(f, before.get(f))[0] for f in sorted(set(now) | set(before))
+                                             if (now.get(f) or ("", ""))[1] != (before.get(f) or ("", ""))[1]]
+        out.append({"version": r.version, "status": r.status, "built_at": r.built_at, "approved_by": r.approved_by,
+                    "approved_at": r.approved_at, "changed": changed, "quality": (r.dq or {}).get("overall")})
+        before = now
+    return out[::-1]
+
+
+def _approval(person, newest):
+    """{by, at, current} of the last approval of this person's golden record; current: it still says the same."""
+    if newest.status == GoldenRecord.APPROVED:
+        return {"by": newest.approved_by, "at": newest.approved_at, "current": True}
+    last = GoldenRecord.objects.filter(person=person).exclude(approved_by="").order_by("-version").first()
+    return {"by": last.approved_by, "at": last.approved_at, "current": False} if last else None
 
 
 @api_view(["GET"])
@@ -218,17 +239,19 @@ def person(request, person):
         return Response({"detail": "No such person."}, status=status.HTTP_404_NOT_FOUND)
     pii = can(request.user, "view_pii")
     settings = current()
-    saved = GoldenRecord.objects.filter(person=person).first()
-    rows = saved.rows if saved else golden.build(found, settings)
-    approval = GoldenApproval.objects.filter(person=person).first()
+    newest = golden_store.latest(person)
+    if newest is None or newest.status == GoldenRecord.RETIRED:  # saved before golden records were kept
+        newest, _ = golden_store.save_person(person, found, settings)
     out = _person(person, found, pii, settings["bands"])
     out["weights"] = settings["weights"]
     out["records"] = [_record(p, pii) for p in found]
-    out["golden"] = _golden_json(rows, pii)
-    out["golden_built_at"] = saved.built_at if saved else None
-    out["settings_version"] = saved.settings_version if saved else settings["version"]
-    out["approval"] = {"by": approval.approved_by, "at": approval.approved_at,
-                       "current": approval.fingerprint == golden.fingerprint(rows)} if approval else None
+    out["golden"] = _golden_json(newest, pii)
+    out["version"] = newest.version
+    out["status"] = newest.status
+    out["dq"] = newest.dq  # the six data quality dimensions, 0-100 (matching/quality.py)
+    out["versions"] = _versions(person)
+    out["approval"] = _approval(person, newest)
+    out["compliance"] = _compliance(person, request.user)
     out["can_decide"] = can(request.user, "decide_matches")
     return Response(out)
 
@@ -240,14 +263,12 @@ def approve(request, person):
     found = list(Profile.objects.select_related("source").filter(person=person))
     if not found:
         return Response({"detail": "No such person."}, status=status.HTTP_404_NOT_FOUND)
-    saved = GoldenRecord.objects.filter(person=person).first()
-    rows = saved.rows if saved else golden.build(found, current())
-    if any(x["conflict"] for x in rows):
-        return Response({"detail": "Some identity details differ between sources. Settle them first: keep a record "
-                                   "apart, or fix the value at its source."}, status=status.HTTP_400_BAD_REQUEST)
-    GoldenApproval.objects.update_or_create(person=person, defaults={"fingerprint": golden.fingerprint(rows),
-                                                                     "approved_by": request.user.username})
-    record(request, AuditEvent.MERGE, target=f"golden {person}", approved=True)
+    golden_store.save_person(person, found)  # approve what the record says now
+    try:
+        approved = golden_store.approve(person, request.user.username)
+    except golden_store.ApprovalError as exc:
+        return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+    record(request, AuditEvent.MERGE, target=f"golden {person}", approved=True, version=approved.version)
     return Response({"approved": True})
 
 
@@ -283,10 +304,7 @@ def settings_view(request):
             values = clean_settings(request.data)
         except SettingsError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
-        from django.db.models import F
-
-        row, _ = MatchSettings.objects.update_or_create(pk=1, defaults={"values": values, "updated_by": request.user.username})
-        MatchSettings.objects.filter(pk=1).update(version=F("version") + 1)
+        MatchSettings.objects.update_or_create(pk=1, defaults={"values": values, "updated_by": request.user.username})
         record(request, AuditEvent.SETTINGS_CHANGED, target="matching settings", **values)
         summary = service.run(request.user.username)
         return Response({"settings": values, "summary": summary})
@@ -303,113 +321,259 @@ def settings_view(request):
                      "can_edit": can(request.user, "manage_settings")})
 
 
-# ---------------- what a settings change would do, before saving ----------------
+def _correction_json(c):
+    from security.fields import display
 
-def _state():
-    """Everything a settings change can move: each record's band and person, each pair's status, each golden value."""
-    records = {p.id: (p.band, p.person, p.trust) for p in Profile.objects.all()}
-    pairs = {(a, b): st for a, b, st in MatchPair.objects.values_list("a_id", "b_id", "status")}
-    golden_values = {(g.person, r["field"]): r["value"] for g in GoldenRecord.objects.all() for r in g.rows}
-    return records, pairs, golden_values
+    return {"id": c.id, "person": c.person, "field": c.field, "value": display(c.field, c.value),
+            "previous_value": c.previous_value, "evidence_ref": c.evidence_ref, "reason": c.reason, "status": c.status,
+            "proposed_by": c.proposed_by_name, "proposed_at": c.proposed_at, "decided_by": c.decided_by_name,
+            "decided_at": c.decided_at, "decision_note": c.decision_note}
 
 
-@api_view(["POST"])
+@api_view(["GET", "POST"])
 @permission_classes([HasRole])
-def settings_preview(request):
-    """POST /api/settings/matching/preview/  The same body as saving. Runs matching with these settings inside a
-    transaction that is always rolled back, and says what would change: nothing is saved."""
-    from django.db import transaction
+def corrections(request, person):
+    """GET  /api/people/<person>/corrections/  Every proposed fix to this customer's golden record, newest first.
+    POST {field, value, evidence_ref, reason}  Propose a fix; a different person approves or rejects it."""
+    from stewardship.services import CorrectionError, propose_for_person
 
-    from matching.models import MatchSettings
-
-    if not can(request.user, "manage_settings"):
-        return Response({"detail": "Only administrators change these settings."}, status=status.HTTP_403_FORBIDDEN)
+    if request.method == "GET":
+        return Response([_correction_json(c) for c in PersonCorrection.objects.filter(person=person)])
+    if not can(request.user, "propose_corrections"):
+        return Response({"detail": "Your role cannot propose corrections."}, status=status.HTTP_403_FORBIDDEN)
     try:
-        values = clean_settings(request.data)
-    except SettingsError as exc:
+        c = propose_for_person(person, request.data.get("field"), request.data.get("value"),
+                               request.data.get("evidence_ref"), request.data.get("reason"), request.user)
+    except CorrectionError as exc:
         return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
-    before = _state()
-    with transaction.atomic():
-        MatchSettings.objects.update_or_create(pk=1, defaults={"values": values})
-        service.run(request.user.username)
-        after = _state()
-        transaction.set_rollback(True)
+    record(request, AuditEvent.CORRECTION_PROPOSED, target=person, field=c.field, evidence=c.evidence_ref,
+           correction=c.id)
+    return Response(_correction_json(c), status=status.HTTP_201_CREATED)
 
-    moves = {}
-    for pid, (band, _, _) in before[0].items():
-        new = after[0].get(pid)
-        if new and new[0] != band:
-            key = f"{band or 'None'} → {new[0] or 'None'}"
-            moves[key] = moves.get(key, 0) + 1
-    trust = lambda state: [t for _, _, t in state[0].values() if t is not None]  # noqa: E731
-    average = lambda xs: round(sum(xs) / len(xs)) if xs else None  # noqa: E731
-    people = lambda state: len({p for _, p, _ in state[0].values()})  # noqa: E731
-    pair_changes = sum(1 for k in set(before[1]) | set(after[1]) if before[1].get(k) != after[1].get(k))
-    golden_changes = sum(1 for k in set(before[2]) | set(after[2]) if before[2].get(k) != after[2].get(k))
-    return Response({
-        "records": len(before[0]),
-        "band_changes": sum(moves.values()),
-        "moves": dict(sorted(moves.items(), key=lambda x: -x[1])),
-        "average": {"before": average(trust(before)), "after": average(trust(after))},
-        "people": {"before": people(before), "after": people(after)},
-        "pair_changes": pair_changes,
-        "golden_changes": golden_changes,
-    })
-
-
-# ---------------- proof: matching against a known answer key ----------------
 
 @api_view(["POST"])
-@permission_classes([HasRole, requires("manage_sources")])
-def check_answers(request):
-    """POST /api/match/check/  {key: [{person, core, app: [...], conflict}]}  Compares the people matching found with
-    an answer key that is kept outside Lumina (the demo data's). The key is only read, never stored."""
-    key = request.data.get("key")
-    if not isinstance(key, list) or not all(isinstance(x, dict) and isinstance(x.get("app", []), list) for x in key):
-        return Response({"detail": "This is not an answer key: expected a list of people with core and app IDs."},
-                        status=status.HTTP_400_BAD_REQUEST)
-    person_of = dict(Profile.objects.values_list("key", "person"))
-    truth = {}  # record key -> answer person
-    for x in key:
-        for k in [x.get("core")] + list(x.get("app") or []):
-            if k:
-                truth[str(k)] = str(x.get("person"))
-    review = set()
-    for a, b in MatchPair.objects.filter(status=MatchPair.REVIEW).values_list("a__key", "b__key"):
-        review.add(frozenset((a, b)))
+@permission_classes([HasRole, requires("approve_corrections")])
+def decide_correction(request, pk, approve):
+    """POST /api/people/corrections/<id>/approve/ or /reject/ {note}  Never your own (maker-checker)."""
+    from stewardship.services import CorrectionError, decide_for_person
 
-    found = {"shared": [0, 0], "twice": [0, 0], "conflicts": [0, 0], "app_only": [0, 0]}
-    misses, missing = [], []
-    for x in key:
-        keys = [k for k in [x.get("core")] + list(x.get("app") or []) if k]
-        absent = [k for k in keys if k not in person_of]
-        if absent:
-            missing += absent
+    found = PersonCorrection.objects.filter(pk=pk).first()
+    if found is None:
+        return Response({"detail": "No such correction."}, status=status.HTTP_404_NOT_FOUND)
+    try:
+        c = decide_for_person(found, approve, request.user, request.data.get("note", ""))
+    except CorrectionError as exc:
+        return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+    record(request, AuditEvent.CORRECTION_APPROVED if approve else AuditEvent.CORRECTION_REJECTED, target=c.person,
+           field=c.field, correction=c.id, proposed_by=c.proposed_by_name)
+    return Response(_correction_json(c))
+
+
+def _found(person):
+    return Profile.objects.filter(person=person).exists()
+
+
+@api_view(["GET", "POST"])
+@permission_classes([HasRole])
+def person_interactions(request, person):
+    """GET  /api/people/<person>/interactions/  newest first (50)
+    POST /api/people/<person>/interactions/  {channel, kind, summary, outcome, inbound?, follow_up_on?}"""
+    from interactions.models import Interaction
+    from interactions.services import InteractionError, log_interaction
+
+    from .interaction_views import interaction_json
+
+    if not _found(person):
+        return Response({"detail": "No such person."}, status=status.HTTP_404_NOT_FOUND)
+    if request.method == "GET":
+        return Response([interaction_json(i) for i in Interaction.objects.filter(person=person)[:50]])
+    d = request.data
+    try:
+        item = log_interaction(person, request.user, d.get("channel"), d.get("kind"), d.get("summary"),
+                               d.get("outcome"), inbound=d.get("inbound", True), follow_up_on=d.get("follow_up_on"))
+    except InteractionError as exc:
+        return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+    record(request, AuditEvent.INTERACTION_LOGGED, target=person, channel=item.channel, kind=item.kind,
+           outcome=item.outcome, interaction=item.id)
+    return Response(interaction_json(item), status=status.HTTP_201_CREATED)
+
+
+@api_view(["GET"])
+@permission_classes([HasRole])
+def person_briefing(request, person):
+    """GET /api/people/<person>/briefing/  What to know before speaking to this customer."""
+    from interactions.briefing import PersonSubject, build_briefing
+
+    if not _found(person):
+        return Response({"detail": "No such person."}, status=status.HTTP_404_NOT_FOUND)
+    return Response(build_briefing(PersonSubject(person), request.user))
+
+
+def _compliance(person, user):
+    """KYC status and consent of a person, found by their golden PAN. AML risk only for compliance roles."""
+    from compliance.services import current_consents, kyc_for, today
+    from matching.golden_store import pan_hash_of
+
+    pan = pan_hash_of(person)
+    kyc = kyc_for(pan)
+    out = {"has_pan": bool(pan), "kyc": None,
+           "consents": {p: ({"status": c.status, "channel": c.channel, "at": c.recorded_at} if c else None)
+                        for p, c in current_consents(pan).items()}}
+    if kyc:
+        out["kyc"] = {"status": kyc.status(today()), "last_kyc": kyc.last_kyc, "re_kyc_due": kyc.re_kyc_due}
+        if can(user, "view_compliance"):
+            out["kyc"].update(risk=kyc.risk, risk_reason=kyc.risk_reason, pep=kyc.pep, sanctions=kyc.sanctions)
+    return out
+
+
+@api_view(["POST"])
+@permission_classes([HasRole, requires("record_consent")])
+def person_consent(request, person):
+    """POST /api/people/<person>/consent/  {purpose, status, channel, note}  Linked to the customer by their PAN."""
+    from compliance.services import ConsentError, record_consent
+    from matching.golden_store import pan_hash_of
+
+    if not _found(person):
+        return Response({"detail": "No such person."}, status=status.HTTP_404_NOT_FOUND)
+    try:
+        c = record_consent(pan_hash_of(person), request.data.get("purpose"), request.data.get("status"),
+                           request.data.get("channel"), request.data.get("note"), request.user.get_username())
+    except ConsentError as exc:
+        return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+    record(request, AuditEvent.CONSENT, target=person, purpose=c.purpose, status=c.status, channel=c.channel)
+    return Response({"purpose": c.purpose, "status": c.status}, status=status.HTTP_201_CREATED)
+
+
+@api_view(["POST"])
+@permission_classes([HasRole, requires("reveal_identity")])
+def person_reveal(request, person):
+    """POST /api/people/<person>/reveal/  {field: "pan" | "ckyc", reason}
+    Returns the full number once. The reason, who asked and when are written to the audit log."""
+    field = request.data.get("field")
+    reason = str(request.data.get("reason", "")).strip()
+    if field not in ("pan", "ckyc"):
+        return Response({"detail": "Only PAN and CKYC number can be revealed."}, status=status.HTTP_400_BAD_REQUEST)
+    if len(reason) < 5:
+        return Response({"detail": "Give a reason for viewing the full number."}, status=status.HTTP_400_BAD_REQUEST)
+    value = golden_store.reveal_value(person, field)
+    if not value:
+        return Response({"detail": "No value on file."}, status=status.HTTP_404_NOT_FOUND)
+    record(request, AuditEvent.REVEAL, target=person, field=field, reason=reason)
+    return Response({"field": field, "value": value})
+
+
+@api_view(["GET"])
+@permission_classes([HasRole, requires("export")])
+def people_export(request):
+    """GET /api/people/export/?band=&q=  CSV of the people list: IDs, names, scores and sources, no contact data."""
+    import csv
+
+    from django.http import HttpResponse
+    from django.utils import timezone
+
+    groups = _people()
+    settings = current()
+    everyone = [_person(k, v, True, settings["bands"]) for k, v in groups.items()]
+    band = request.query_params.get("band", "")
+    q = request.query_params.get("q", "").strip().lower()
+    shown = [x for x in everyone if (not band or x["band"] == band) and (not q or q in x["name"].lower())]
+    shown.sort(key=lambda x: x["person"])
+    response = HttpResponse(content_type="text/csv; charset=utf-8")
+    response["Content-Disposition"] = f'attachment; filename="lumina-customers-{timezone.localdate()}.csv"'
+    response.write("﻿")  # lets Excel open the file as UTF-8
+    writer = csv.writer(response)
+    writer.writerow(["Customer ID", "Name", "Trust score", "Band", "Sources", "Held for review"])
+    def cell(value):  # a spreadsheet runs a cell starting with = + - @ as a formula: open it as plain text
+        text = "" if value is None else str(value)
+        return "'" + text if text[:1] in ("=", "+", "-", "@", "\t", "\r") else text
+
+    for x in shown:
+        writer.writerow([cell(v) for v in [x["person"], x["name"], x["score"], x["band"],
+                                           "; ".join(s["source"] for s in x["sources"]), "; ".join(x["holds"])]])
+    record(request, AuditEvent.EXPORT, target="customers", rows=len(shown), filters=dict(request.query_params))
+    return response
+
+
+@api_view(["GET"])
+@permission_classes(VIEW)
+def review_queue(request):
+    """GET /api/people/review/?reason=conflict|quality|correction
+    The steward's work queue: golden records a person must look at before they count. A record is here while it
+    is not approved and a field has a conflict or a data quality dimension scores below the setting quality_min;
+    or while a proposed correction waits for a second person. Conflicts first, then the lowest quality."""
+    from matching.golden_store import LIVE
+    from matching.quality import DIMENSIONS
+
+    floor = current()["quality_min"]
+    pending = {}
+    for c in PersonCorrection.objects.filter(status=PersonCorrection.PENDING):
+        pending.setdefault(c.person, []).append(c)
+    newest = {}
+    for r in GoldenRecord.objects.order_by("person", "-version"):
+        newest.setdefault(r.person, r)
+    items = []
+    for person, r in newest.items():
+        if r.status not in LIVE:
             continue
-        together = len({person_of[k] for k in keys}) == 1
-        if x.get("conflict"):
-            found["conflicts"][1] += 1
-            held = not together and any(frozenset((x["core"], a)) in review for a in x["app"])
-            found["conflicts"][0] += held
-            if not held:
-                misses.append({"person": x["person"], "keys": keys, "what": f"{x['conflict'].upper()} differs: should wait for a person"})
+        open_record = r.status != GoldenRecord.APPROVED
+        low = [d for d in DIMENSIONS if open_record and (r.dq or {}).get(d) is not None and r.dq[d] < floor]
+        conflict = open_record and r.conflicts > 0
+        fixes = pending.get(person, [])
+        if not (conflict or low or fixes):
             continue
-        if not x.get("core"):
-            alone = all(k2 == k or truth.get(k2) == x["person"] for k in keys for k2, p in person_of.items() if p == person_of[k])
-            found["app_only"][1] += 1
-            found["app_only"][0] += alone
-            if not alone:
-                misses.append({"person": x["person"], "keys": keys, "what": "App-only customer linked to someone else"})
-            continue
-        bucket = "twice" if len(x.get("app") or []) > 1 else "shared"
-        found[bucket][1] += 1
-        found[bucket][0] += together
-        if not together:
-            misses.append({"person": x["person"], "keys": keys,
-                           "what": "Registered twice in the app, not linked" if bucket == "twice" else "Same customer, not linked"})
-    groups = {}
-    for k, p in person_of.items():
-        groups.setdefault(p, set()).add(truth.get(k, f"solo:{k}"))
-    wrong = sum(1 for answers in groups.values() if len(answers) > 1)
-    return Response({"found": {k: {"right": v[0], "expected": v[1]} for k, v in found.items()},
-                     "wrong_links": wrong, "missing": missing[:20], "missing_count": len(missing), "misses": misses[:30]})
+        name = r.items.filter(field="name").values_list("value", flat=True).first() or ""
+        items.append({
+            "person": person, "name": name, "version": r.version, "status": r.status,
+            "reasons": [x for x, on in (("conflict", conflict), ("quality", bool(low)), ("correction", bool(fixes))) if on],
+            "conflicts": list(r.items.filter(conflict=True).values_list("label", flat=True)) if conflict else [],
+            "low": {d: r.dq[d] for d in low},
+            "quality": (r.dq or {}).get("overall"),
+            "corrections": [_correction_json(c) for c in fixes],
+        })
+    counts = {k: sum(1 for x in items if k in x["reasons"]) for k in ("conflict", "quality", "correction")}
+    reason = request.query_params.get("reason", "")
+    shown = [x for x in items if not reason or reason in x["reasons"]]
+    shown.sort(key=lambda x: ("conflict" not in x["reasons"], x["quality"] if x["quality"] is not None else 101,
+                              x["person"]))
+    return Response({"quality_min": floor, "count": len(items), "counts": counts, "results": shown})
+
+
+@api_view(["GET"])
+@permission_classes([HasRole, requires("approve_corrections")])
+def pending_corrections(request):
+    """GET /api/people/corrections/  Every proposed fix waiting for a second person, oldest first."""
+    found = PersonCorrection.objects.filter(status=PersonCorrection.PENDING).order_by("proposed_at", "id")
+    return Response({"count": found.count(), "results": [_correction_json(c) for c in found]})
+
+
+@api_view(["GET"])
+@permission_classes([HasRole])
+def quality_summary(request):
+    """GET /api/people/quality/  The data quality dashboard: the average of each dimension across every live golden
+    record, how many records fall below quality_min on each, and the fields that most often pull scores down.
+    Counts and field names only: no customer data."""
+    from collections import Counter
+
+    from matching.golden_store import LIVE
+    from matching.quality import DIMENSIONS
+    from matching.settings import GOLDEN_LABELS
+
+    floor = current()["quality_min"]
+    newest = {}
+    for r in GoldenRecord.objects.only("person", "version", "status", "dq").order_by("person", "-version"):
+        newest.setdefault(r.person, r)
+    live = [r.dq for r in newest.values() if r.status in LIVE and r.dq]
+    out = {"records": len(live), "quality_min": floor, "dimensions": [], "fields": []}
+    for d in [*DIMENSIONS, "overall"]:
+        values = [x[d] for x in live if x.get(d) is not None]
+        out["dimensions"].append({"key": d, "average": round(sum(values) / len(values)) if values else None,
+                                  "scored": len(values), "below": sum(1 for v in values if v < floor)})
+    worst = {k: Counter() for k in ("missing", "unconfirmed", "disagree", "conflicts")}
+    for x in live:
+        for k in worst:
+            worst[k].update((x.get("detail") or {}).get(k) or [])
+    fields = set().union(*worst.values()) if live else set()
+    rows = [{"field": f, "label": GOLDEN_LABELS.get(f, f), **{k: worst[k][f] for k in worst}} for f in fields]
+    rows.sort(key=lambda r: (-(r["missing"] + r["unconfirmed"] + r["disagree"] + r["conflicts"]), r["field"]))
+    out["fields"] = rows[:10]
+    return Response(out)

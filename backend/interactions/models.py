@@ -1,14 +1,12 @@
 """Conversations with a customer: calls, emails, chats and branch visits, logged by the bank's staff.
 
-Each one belongs to a golden customer. When customers are merged, matching moves their conversations along
-with their corrections (mdm/services.py), so nothing a colleague wrote is lost. Complaints and follow-ups stay
+Each one belongs to a person matching built (customer ID "C-10001"); IDs carry over when matching runs again
+(matching/service.py), so nothing a colleague wrote is lost. Complaints and follow-ups stay
 open until someone closes them, which is what the "Before you speak" briefing warns about.
 """
 
 from django.conf import settings
 from django.db import models
-
-from mdm.models import Customer
 
 CHANNELS = [
     ("call", "Phone call"),
@@ -35,8 +33,7 @@ OUTCOMES = [
 class Interaction(models.Model):
     OPEN, CLOSED = "open", "closed"
 
-    # PROTECT: a customer with conversations is never deleted by accident; merges move them instead.
-    customer = models.ForeignKey(Customer, on_delete=models.PROTECT, related_name="interactions")
+    person = models.CharField(max_length=20, db_index=True)  # the customer ID matching built, e.g. "C-10001"
     channel = models.CharField(max_length=10, choices=CHANNELS)
     inbound = models.BooleanField(default=True)  # the customer contacted the bank
     kind = models.CharField(max_length=10, choices=KINDS)
@@ -57,4 +54,4 @@ class Interaction(models.Model):
         ordering = ["-created_at", "-id"]
 
     def __str__(self):
-        return f"{self.customer.code} {self.get_kind_display()} by {self.get_channel_display()} ({self.state})"
+        return f"{self.person} {self.get_kind_display()} by {self.get_channel_display()} ({self.state})"

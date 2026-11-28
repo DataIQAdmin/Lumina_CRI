@@ -14,7 +14,7 @@ const LEVEL: Record<BriefingAlert['level'], { icon: IconName; label: string }> =
 
 // Customer profile, "Before you speak": what to know in the ten seconds before a call or a meeting.
 // The server decides what each role may see (no amounts for data stewards, no AML flags for front-line staff).
-export function BriefingPanel({ customerId, version, onLog }: { customerId: number; version: number; onLog: () => void }) {
+export function BriefingPanel({ customerId, version, onLog }: { customerId: string; version: number; onLog: () => void }) {
   const { data, error } = useApi(() => api.briefing(customerId), [customerId, version])
 
   if (error) return <ErrorAlert message={error} />

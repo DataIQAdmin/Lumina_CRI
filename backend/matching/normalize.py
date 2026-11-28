@@ -62,10 +62,25 @@ def email(value):
 
 
 def identity(value):
-    """PAN or Aadhaar: kept only as a fingerprint, so matching never holds the readable number."""
+    """PAN, Aadhaar or CKYC: kept only as a fingerprint, so matching never holds the readable number. The whole
+    fingerprint, the same one compliance keys KYC and consent by, so a person's KYC is found from their PAN."""
     cleaned = re.sub(r"[^A-Z0-9]", "", text(value).upper())
-    return crypto.fingerprint(cleaned)[:24] if cleaned else ""
+    return crypto.fingerprint(cleaned) if cleaned else ""
+
+
+def country(value):
+    """"U.A.E." and "United Arab Emirates" are the same country."""
+    from ingestion.places import clean_country
+
+    return clean_country(text(value)).lower()
+
+
+def residency(value):
+    """The system's own code ("N", "NRE", "Non Resident") as Resident, NRI or Foreign national."""
+    from ingestion.places import clean_residency
+
+    return clean_residency(text(value)).lower()
 
 
 NORMALIZERS = {"name": name, "dob": day, "mobile": mobile, "email": email, "pan": identity, "aadhaar": identity,
-               "cross_ref": text}
+               "ckyc": identity, "cross_ref": text, "father_name": name, "country": country, "residency": residency}

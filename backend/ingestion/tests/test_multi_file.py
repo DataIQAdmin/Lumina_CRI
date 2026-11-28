@@ -7,7 +7,8 @@ from rest_framework.test import APIClient
 
 from ingestion.models import SourceRecord
 from interactions.models import Interaction
-from mdm.models import Customer
+from matching.models import Profile
+from sources.models import Source
 
 HEADER = "Ref,Full Name,Phone\n"
 NORTH = HEADER + "N1,Asha Rao,9000000001\nN2,Vikram Shetty,9000000002\nS1,Old Name,9000000003\n"
@@ -42,8 +43,7 @@ def branches(admin):
 
 
 def visible_names():
-    return sorted(Customer.objects.visible().filter(golden_fields__field="name")
-                  .values_list("golden_fields__value", flat=True))
+    return sorted(SourceRecord.objects.filter(active=True).values_list("name", flat=True))
 
 
 def test_every_active_file_is_read_and_the_newest_wins(admin, branches):
@@ -67,19 +67,18 @@ def test_several_files_at_once_each_checked(admin, branches):
                       format="multipart").status_code == 400
 
 
-def test_suspend_hides_only_that_files_customers_and_resume_restores_the_same_ids(admin, branches):
+def test_suspend_hides_only_that_files_customers_and_resume_brings_them_back(admin, branches):
     code, files = branches
-    karan = Customer.objects.visible().get(golden_fields__value="Karan Gill").id
     out = admin.post(f"/api/connectors/{code}/files/status/", {"ids": [files["south.csv"]], "status": "suspended"},
                      format="json")
     assert out.status_code == 200 and out.json()["changed"] == 1
     # Karan was only in south.csv; S1 falls back to north.csv's older value.
     assert visible_names() == ["Asha Rao", "Old Name", "Vikram Shetty"]
-    assert Customer.objects.filter(id=karan).exists()  # hidden, not deleted
+    assert SourceRecord.objects.filter(name="Karan Gill", active=False).exists()  # hidden, not deleted
 
     admin.post(f"/api/connectors/{code}/files/status/", {"ids": [files["south.csv"]], "status": "active"},
                format="json")
-    assert Customer.objects.visible().get(golden_fields__value="Karan Gill").id == karan
+    assert SourceRecord.objects.get(name="Karan Gill").active
 
     admin.post(f"/api/connectors/{code}/files/status/", {"ids": list(files.values()), "status": "suspended"},
                format="json")
@@ -88,8 +87,8 @@ def test_suspend_hides_only_that_files_customers_and_resume_restores_the_same_id
 
 def test_remove_shows_what_goes_then_deletes_only_that(admin, branches):
     code, files = branches
-    karan = Customer.objects.visible().get(golden_fields__value="Karan Gill")
-    Interaction.objects.create(customer=karan, channel="call", kind="query", summary="Asked about a cheque book",
+    Profile.objects.create(source=Source.objects.get(code=code), key="S2", person="C-10001")  # Karan, matched
+    Interaction.objects.create(person="C-10001", channel="call", kind="query", summary="Asked about a cheque book",
                                outcome="resolved", created_by_name="x")
     preview = admin.get(f"/api/connectors/{code}/files/remove/?ids={files['south.csv']}").json()
     assert preview == {"files": 1, "records": 1, "customers": 1, "conversations": 1, "corrections": 0}
@@ -98,7 +97,7 @@ def test_remove_shows_what_goes_then_deletes_only_that(admin, branches):
     done = admin.post(f"/api/connectors/{code}/files/remove/", {"ids": [files["south.csv"]], "confirm": True},
                       format="json")
     assert done.status_code == 200 and [f["name"] for f in done.json()["files"]] == ["north.csv"]
-    assert not Customer.objects.filter(id=karan.id).exists() and not Interaction.objects.exists()
+    assert not Profile.objects.filter(person="C-10001").exists() and not Interaction.objects.exists()
     assert visible_names() == ["Asha Rao", "Old Name", "Vikram Shetty"]  # S1 stays, from north.csv
 
 

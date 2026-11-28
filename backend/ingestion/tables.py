@@ -11,7 +11,7 @@ from dataclasses import dataclass
 
 from django.db import transaction
 
-from mdm.models import FIELDS
+from .fields import STANDARD_FIELDS as FIELDS
 
 from .connectors.adapters import ConnectorError
 from .connectors.catalog import adapter_for
@@ -87,9 +87,8 @@ def set_table_status(source, keys, status, started_by):
 
 
 def refresh(source, started_by):
-    """Re-read the connector after its tables changed, then rebuild customers."""
+    """Re-read the connector after its tables changed. Matching runs when someone starts it."""
     from ingestion.models import SourceRecord
-    from mdm.services import build_customers
 
     from .sync import sync_source
 
@@ -98,7 +97,6 @@ def refresh(source, started_by):
             sync_source(source.code, started_by=started_by)
         else:  # every table is suspended: nothing to read, so every row is switched off
             SourceRecord.objects.filter(source=source).update(active=False)
-    build_customers()
 
 
 @dataclass
@@ -112,12 +110,11 @@ class RemovalPlan:
 
 def _doomed(source, keys):
     from ingestion.models import SourceRecord
-    from mdm.models import Customer, CustomerLink
+    from matching.removal import doomed
 
     records = SourceRecord.objects.filter(source=source, origin_table__in=keys)
-    elsewhere = CustomerLink.objects.exclude(source_record__in=records).values("customer_id")
-    customers = Customer.objects.filter(links__source_record__in=records).exclude(id__in=elsewhere).distinct()
-    return records, customers
+    profiles, people = doomed([source], set(records.values_list("source_record_id", flat=True)))
+    return records, profiles, people
 
 
 def _removable(source, keys):
@@ -128,34 +125,25 @@ def _removable(source, keys):
 
 
 def removal_plan(source, keys):
-    from interactions.models import Interaction
-    from mdm.models import FieldCorrection
+    from matching.removal import counts
 
     keys = _removable(source, keys)
-    records, customers = _doomed(source, keys)
-    return RemovalPlan(
-        tables=len(keys), records=records.count(), customers=customers.count(),
-        conversations=Interaction.objects.filter(customer__in=customers).count(),
-        corrections=FieldCorrection.objects.filter(customer__in=customers).count(),
-    )
+    records, _, people = _doomed(source, keys)
+    return RemovalPlan(tables=len(keys), records=records.count(), customers=len(people), **counts(people))
 
 
 @transaction.atomic
 def remove_tables(source, keys, started_by):
     from ingestion.models import RawRecord
-    from interactions.models import Interaction
-    from mdm.models import Customer, FieldCorrection
+    from matching.removal import forget
 
     keys = _removable(source, keys)
     plan = removal_plan(source, keys)
-    records, customers = _doomed(source, keys)
+    records, profiles, people = _doomed(source, keys)
     record_ids = list(records.values_list("source_record_id", flat=True))
-    customer_ids = list(customers.values_list("id", flat=True))
-    FieldCorrection.objects.filter(customer_id__in=customer_ids).delete()
-    Interaction.objects.filter(customer_id__in=customer_ids).delete()
+    forget(profiles, people)
     records.delete()
     RawRecord.objects.filter(source=source, source_record_id__in=record_ids).delete()
-    Customer.objects.filter(id__in=customer_ids).delete()
     mapping = dict(source.mapping or {})
     mapping["tables"] = [t for t in mapping.get("tables") or [] if t["key"] not in keys]
     source.mapping = mapping

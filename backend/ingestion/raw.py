@@ -119,9 +119,16 @@ def read_table(source, name):
     cap = settings.CONNECTOR_MAX_ROWS
     columns, rows = _fetch(source, name, cap + 1)  # one extra row tells whether the table is bigger than the cap
     complete = len(rows) <= cap
-    sensitive = [c for c in columns if is_identity(c)]
+    return save_table(source, name, columns, rows[:cap], complete)
+
+
+def save_table(source, name, columns, rows, complete=True, identity_columns=()):
+    """Profile rows (lists in column order) and store them as one raw table, replacing what it held before.
+    identity_columns: columns the connector knows hold identity numbers, besides those their names give away."""
+    from .bronze import profile_table
+
+    sensitive = [c for c in columns if is_identity(c) or c in identity_columns]
     identity = set(sensitive)
-    rows = rows[:cap]
     profile = profile_table(columns, [[_value(v) for v in row] for row in rows])  # counts need the real values
     safe = [protect(columns, row, identity) for row in rows]  # (values, protected) per row
     with transaction.atomic():

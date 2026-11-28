@@ -4,7 +4,6 @@ import re
 from decimal import Decimal, InvalidOperation
 
 from django.db import transaction
-from django.db.models import Q
 
 from ingestion.clean import clean_date
 from security import crypto
@@ -107,18 +106,6 @@ def store_accounts(source, rows, mapping):
         seen.append(key)
     Holding.objects.filter(source=source).exclude(account_key__in=seen).delete()
     return len(seen)
-
-
-def holdings_for(customer):
-    """Every product the customer's records point to, from sources that are switched on."""
-    match = Q()
-    for link in customer.links.select_related("source_record__source"):
-        record = link.source_record
-        if record.source.enabled and record.active:
-            match |= Q(source_id=record.source_id, customer_ref=record.source_record_id)
-    if not match:
-        return Holding.objects.none()
-    return Holding.objects.filter(match).select_related("source")
 
 
 def summary(holdings):

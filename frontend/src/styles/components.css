@@ -3928,8 +3928,18 @@ a.add-tile:hover {
   border-color: var(--bad-text);
   color: #fff;
 }
+/* Keeps its red on hover: the general .btn:hover (more specific than .btn-danger) would paint it light grey under
+   white text. */
 .btn-danger:hover:not(:disabled) {
-  filter: brightness(1.08);
+  background: var(--bad-text);
+  border-color: var(--bad-text);
+  color: #fff;
+  filter: brightness(0.92);
+}
+/* Dark theme: the red is a light pink there, so the text turns dark to stay readable. */
+:root[data-theme='dark'] .btn-danger,
+:root[data-theme='dark'] .btn-danger:hover:not(:disabled) {
+  color: #1a0f0e;
 }
 .btn-danger:disabled {
   opacity: 0.5;
@@ -9539,466 +9549,102 @@ td.num .count-button {
   }
 }
 
-/* ---------------- Trust score evidence (customers/TrustDetail.tsx) ---------------- */
-.tx {
-  --tx-1: #4f7ae8;
-  --tx-2: #14a3a3;
-  --tx-3: #2fa36b;
-  --tx-4: #d99a29;
-  --tx-5: #8b6be8;
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-
-.tx-head {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-}
-
-.tx-ring {
-  --tone: var(--text-3);
-  position: relative;
+/* ---------- Golden record data quality (components/customers/Quality.tsx) ---------- */
+.qx-bars {
   display: grid;
-  flex-shrink: 0;
-  place-items: center;
-  width: 76px;
-  height: 76px;
-  border-radius: 50%;
-  background: conic-gradient(var(--tone) calc(var(--v) * 1%), var(--surface-sunken) 0);
-}
-
-.tx-ring::after {
-  content: '';
-  position: absolute;
-  inset: 7px;
-  border-radius: 50%;
-  background: var(--surface);
-}
-
-.tx-ring b {
-  position: relative;
-  z-index: 1;
-  font-size: 24px;
-}
-
-.tx-ring.is-ok { --tone: var(--good-dot); }
-.tx-ring.is-warn { --tone: var(--warn-dot); }
-.tx-ring.is-bad { --tone: var(--bad-dot); }
-
-.tx-head-text {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 0;
-}
-
-.tx-band {
-  display: flex;
+  grid-template-columns: repeat(6, minmax(28px, 1fr));
   gap: 6px;
+  min-width: 200px;
 }
 
-.tx-stack {
-  display: flex;
-  height: 14px;
-  overflow: hidden;
-  border-radius: 7px;
-  background: var(--surface-sunken);
-}
-
-.tx-stack i {
-  display: block;
-  height: 100%;
-}
-
-.tx-stack i + i {
-  box-shadow: inset 2px 0 0 var(--surface);
-}
-
-.tx-legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 14px;
-  margin-top: -6px;
-  color: var(--text-3);
-  font-size: 12px;
-}
-
-.tx-legend span {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-}
-
-.tx-legend i {
-  width: 9px;
-  height: 9px;
-  border-radius: 3px;
-}
-
-.tx-legend i.is-lost {
-  background: var(--surface-sunken);
-  box-shadow: inset 0 0 0 1px var(--border);
-}
-
-.tx-checks {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  border: 1px solid var(--border);
-  border-radius: var(--radius, 10px);
-  overflow: hidden;
-}
-
-.tx-checks li + li {
-  border-top: 1px solid var(--border);
-}
-
-.tx-check {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  width: 100%;
-  padding: 11px 14px;
-  border: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.tx-check:hover {
-  background: var(--surface-2);
-}
-
-.tx-check > i {
-  flex-shrink: 0;
-  width: 4px;
-  height: 30px;
-  border-radius: 2px;
-}
-
-.tx-check-text {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-width: 0;
-}
-
-.tx-points {
+.qx-bar {
   display: flex;
   flex-direction: column;
-  align-items: flex-end;
-  white-space: nowrap;
-}
-
-.tx-points small {
-  color: var(--text-3);
+  gap: 3px;
   font-size: 11px;
 }
 
-.tx-check > svg {
-  flex-shrink: 0;
-  color: var(--text-3);
-  transition: transform 150ms ease;
+.qx-bar small {
+  color: var(--text-muted, inherit);
+  opacity: 0.75;
 }
 
-.tx-checks li.is-open .tx-check > svg {
-  transform: rotate(90deg);
+.qx-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 12px 24px;
+  margin-top: 8px;
 }
 
-.tx-evidence {
+.qx-dim {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 2px 14px 14px 30px;
-}
-
-.tx-evidence p {
-  margin: 0;
-}
-
-.tx-bands {
-  display: block;
-  margin-top: 4px;
-  font-size: 12px;
-}
-
-.tx-chips {
-  display: flex;
-  flex-wrap: wrap;
   gap: 6px;
-}
-
-.tx-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 2px 9px;
-  border-radius: 999px;
-  font-size: 12px;
-}
-
-.tx-chip.is-good { background: var(--good-bg); color: var(--good-text); }
-.tx-chip.is-bad { background: var(--bad-bg); color: var(--bad-text); }
-
-.tx-table {
-  width: 100%;
-}
-
-.tx-table tr.is-diff td {
-  background: var(--bad-bg);
-}
-
-.tx-table code {
-  overflow-wrap: anywhere;
-}
-
-.tx-calc {
-  display: block;
-  padding: 7px 10px;
-  border: 1px dashed var(--border);
-  border-radius: 8px;
-  background: var(--surface-2);
-  color: var(--text-2);
-  font-size: 12px;
-  overflow-wrap: anywhere;
-}
-
-.tx-calc.is-total {
-  font-size: 12.5px;
-}
-
-/* ---------------- Golden record, simple first (GoldenPage.tsx) ---------------- */
-.gd-agree {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  white-space: nowrap;
-}
-
-.gd-why-btn {
-  white-space: nowrap;
-}
-
-.gd-detail td {
-  background: var(--surface-2);
-}
-
-.gd-detail-box {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 2px 0 4px;
-}
-
-.gd-cands {
-  display: grid;
-  gap: 6px;
-}
-
-.gd-cand {
-  display: grid;
-  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1.6fr);
-  gap: 10px;
-  align-items: center;
-  padding: 7px 10px;
+  padding: 10px 12px;
   border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--surface);
-  font-size: 13px;
+  border-radius: 10px;
 }
 
-.gd-cand.is-chosen {
-  border-color: var(--good-dot);
-  background: var(--good-bg);
-}
-
-.gd-cand.is-conflict {
+.qx-dim.is-low {
   border-color: var(--bad-dot);
   background: var(--bad-bg);
 }
 
-.gd-cand code {
-  overflow-wrap: anywhere;
+.qx-detail {
+  margin: 12px 0 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 4px;
+}
+
+.qx-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
 }
 
 @media (max-width: 640px) {
-  .gd-cand {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 2px;
+  .qx-bars {
+    min-width: 0;
   }
 }
 
-/* ---------------- Match score threshold (CustomersPage.tsx) ---------------- */
-.mx-scale {
-  position: relative;
-  height: 34px;
-  margin: 2px 0 6px;
-}
-
-.mx-track {
-  position: absolute;
-  top: 8px;
-  right: 0;
-  left: 0;
-  height: 8px;
-  border-radius: 4px;
-  background: linear-gradient(90deg, var(--bad-bg) 0 var(--review), var(--warn-bg) var(--review) var(--auto), var(--good-bg) var(--auto) 100%);
-  box-shadow: inset 0 0 0 1px var(--border);
-}
-
-.mx-mark {
-  position: absolute;
-  top: 3px;
-  width: 4px;
-  height: 18px;
-  margin-left: -2px;
-  border-radius: 2px;
-  background: var(--text);
-}
-
-.mx-lab {
-  position: absolute;
-  top: 21px;
-  color: var(--text-3);
-  font-size: 11px;
-  white-space: nowrap;
-  transform: translateX(-50%);
-}
-
-/* Settings impact preview (settings/MatchSettings.tsx) */
-.st-impact .hm-stats {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
-.st-moves {
-  display: grid;
-  gap: 4px;
-  margin: 12px 0 0;
-  padding: 0;
-  list-style: none;
-}
-
-.st-moves li {
-  display: flex;
-  justify-content: space-between;
-  padding: 6px 10px;
-  border-radius: 8px;
-  background: var(--surface-2);
-  font-size: 13px;
-}
-
-.dq-why.is-good {
-  border-color: var(--good-dot);
-  background: var(--good-bg);
-  color: var(--good-text);
-}
-
-/* Home: customer trust bands (HomePage.tsx) */
-.hm-trust {
-  display: flex;
-  gap: 3px;
-  height: 14px;
-  margin: 4px 0 12px;
+/* Data on its way: a thin moving bar at the top of the content and the page dimmed a little, so a filter, search
+   or next page never looks frozen (Layout, useReading). Shown only after 300 ms, so quick answers do not flash. */
+.read-bar {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  height: 3px;
+  margin-bottom: -3px;
   overflow: hidden;
-  border-radius: 7px;
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
 }
-
-.hm-trust i {
-  display: block;
-  min-width: 6px;
-}
-
-.hm-trust i.is-good, .hm-trust-key.is-good i { background: var(--good-dot); }
-.hm-trust i.is-ok, .hm-trust-key.is-ok i { background: #7cc79f; }
-.hm-trust i.is-warn, .hm-trust-key.is-warn i { background: var(--warn-dot); }
-.hm-trust i.is-bad, .hm-trust-key.is-bad i { background: var(--bad-dot); }
-
-.hm-trust-legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 20px;
-}
-
-.hm-trust-key {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  color: inherit;
-  font-size: 13px;
-  text-decoration: none;
-}
-
-.hm-trust-key i {
-  width: 10px;
-  height: 10px;
+.read-bar::after {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 35%;
+  background: var(--accent);
   border-radius: 3px;
+  animation: read-bar 1.1s ease-in-out infinite;
 }
-
-.st-presets {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin: -4px 0 10px;
+@keyframes read-bar {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(300%); }
 }
-
-.st-presets .btn.is-on {
-  border-color: var(--accent);
-  color: var(--accent);
+.page {
+  transition: opacity 150ms;
 }
-
-/* Customers list (customers/TrustTab.tsx) */
-.cu-tools {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
+.page.is-reading {
+  opacity: 0.6;
+  cursor: progress;
 }
-
-.cu-person {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-}
-
-.cu-noname {
-  color: var(--text-3);
-  font-weight: 500;
-}
-
-/* Customer golden page header (GoldenPage.tsx) */
-.gd-head {
-  flex-wrap: wrap;
-}
-
-.gd-status {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-
-.gd-score {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.gd-score .tx-ring {
-  width: 58px;
-  height: 58px;
-}
-
-.gd-score .tx-ring b {
-  font-size: 18px;
-}
-
-@media (max-width: 640px) {
-  .gd-head .page-header-text {
-    flex-basis: calc(100% - 80px);
+@media (prefers-reduced-motion: reduce) {
+  .read-bar::after {
+    animation: none;
+    width: 100%;
+    opacity: 0.6;
   }
 }

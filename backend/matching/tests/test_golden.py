@@ -5,8 +5,8 @@ from types import SimpleNamespace
 
 from matching import golden, normalize
 
-CORE = SimpleNamespace(name="Core banking", trust=0.9)
-APP = SimpleNamespace(name="Mobile app", trust=0.6)
+CORE = SimpleNamespace(name="Core banking", trust=0.9, code="core")
+APP = SimpleNamespace(name="Mobile app", trust=0.6, code="app")
 
 
 def record(rid, source, updated, **values):
@@ -51,12 +51,23 @@ def test_one_record_is_its_own_golden_record():
     assert golden.fingerprint(golden.build([record(1, APP, None, name="Arjun Rao")])).startswith("name=Arjun Rao")
 
 
-def test_each_field_says_how_many_records_agree_and_saves_as_plain_json():
-    core = record(1, CORE, (2024, 1, 10), name="Rohan Kumar", mobile="9876543210")
-    app = record(2, APP, (2026, 11, 1), name="Rohan K", mobile="+919876543210")
-    other = record(3, APP, (2025, 1, 1), name="Rohan Kumar")
-    got = rows(core, app, other)
-    assert got["name"]["agree"] == [2, 3] and got["mobile"]["agree"] == [2, 2]
-    saved = {r["field"]: r for r in golden.snapshot(golden.build([core, app, other]))}
-    assert saved["name"]["record"]["key"] == "K1" and saved["mobile"]["record"]["updated_at"].startswith("2026-11-01")
-    assert golden.fingerprint(saved.values()) == golden.fingerprint(golden.build([core, app, other]))
+def test_a_preferred_source_wins_its_field_over_the_rule():
+    core = record(1, CORE, (2024, 1, 10), name="Rohan Kumar", email="rohan@old.in", address="12 MG Road",
+                  city="Pune", pincode="411001")
+    app = record(2, APP, (2026, 11, 1), name="Rohan K", email="rohan@new.in", address="9 Lake View", city="Mumbai")
+    got = {r["field"]: r for r in golden.build([core, app], {"field_source": {"email": "core", "name": "app",
+                                                                              "address": "core"}})}
+    # Email is "most recent" by default, name "source order": the preferred source beats both.
+    assert got["email"]["value"] == "rohan@old.in" and got["email"]["rule"] == "Preferred source"
+    assert got["email"]["why"] == "Core banking is the preferred source for this field"
+    assert got["email"]["others"][0]["why"] == "Not chosen: Core banking is preferred for this field"
+    assert got["name"]["value"] == "Rohan K"
+    # The address comes whole from the preferred source's record.
+    assert [got[f]["value"] for f in ("address", "city", "pincode")] == ["12 MG Road", "Pune", "411001"]
+
+
+def test_a_preferred_source_without_a_value_leaves_the_field_to_its_rule():
+    core = record(1, CORE, (2024, 1, 10), name="Rohan Kumar")
+    app = record(2, APP, (2026, 11, 1), name="Rohan K", email="rohan@new.in")
+    got = {r["field"]: r for r in golden.build([core, app], {"field_source": {"email": "core"}})}
+    assert got["email"]["value"] == "rohan@new.in" and got["email"]["rule"] == "Most recent"

@@ -8,8 +8,9 @@ import { Bar, Pager } from '../dq/kit'
 import { Explain } from '../Explain'
 import { Icon } from '../Icon'
 import { Loader } from '../Loader'
-import { n, Pill, Seg } from '../Lx'
-import { Avatar, ErrorAlert } from '../ui'
+import { n, Pill } from '../Lx'
+import { ErrorAlert } from '../ui'
+import { DIMENSIONS, QualityBars } from './Quality'
 
 const BANDS: { band: TrustBand; label: string; range: string; tone: 'ok' | 'warn' | 'bad' | 'plain' }[] = [
   { band: 'High', label: 'High', range: '90–100', tone: 'ok' },
@@ -24,20 +25,20 @@ const RULES: { key: keyof PersonDetail['records'][number]['parts']; label: strin
   { key: 'uniqueness', label: 'Uniqueness', how: '100 no duplicate · 50 waiting for review · 0 duplicate in the same system' },
   { key: 'recency', label: 'Recency', how: 'Last updated: 0–30 days 100 · 31–90 80 · 91–180 60 · 181–365 40 · older 20' },
   { key: 'completeness', label: 'Completeness', how: 'Needed fields filled, out of 7' },
-  { key: 'consistency', label: 'Consistency', how: "Needed fields agreeing with the value most of the customer's records hold" },
-  { key: 'accuracy', label: 'Accuracy', how: 'Filled fields passing their column rule' },
+  { key: 'consistency', label: 'Consistency', how: 'Name, date of birth, PAN and Aadhaar agree with the other systems' },
+  { key: 'accuracy', label: 'Accuracy', how: "The customer's rows that pass every format rule" },
 ]
-const HOW = 'Five rules, weighted as set on Settings (the trust score document uses 20% each): uniqueness, recency, completeness, consistency and accuracy. An empty value lowers completeness only. A person scores the average of their records. A high score never overrides an unresolved match, conflicting identity details or a PAN or Aadhaar that failed its rule: these keep the band at Review.'
+const HOW = 'Five rules, weighted as set on Settings (the trust score document uses 20% each): uniqueness, recency, completeness, consistency and accuracy. A person scores the average of their records. A high score never overrides an unresolved match, conflicting identity details or a PAN or Aadhaar that failed its rule: these keep the band at Review.'
 
 // Trust scores: every person, lowest first, with the five rules behind each score.
 export function TrustTab() {
   const [band, setBand] = useState('')
   const [q, setQ] = useState('')
   const [page, setPage] = useState(1)
-  const [sort, setSort] = useState<'name' | 'low' | 'high'>('name')
+  const [dim, setDim] = useState('') // show only people below the quality floor on this dimension
   const navigate = useNavigate()
   const open = (person: string) => navigate(`/customers/${encodeURIComponent(person)}`)
-  const data = useApi(() => api.people(band, q.trim(), page, sort), [band, q, page, sort])
+  const data = useApi(() => api.people(band, q.trim(), page, dim), [band, q, page, dim])
   const d = data.data
   const pages = d ? Math.max(1, Math.ceil(d.count / d.page_size)) : 1
   const pick = (b: string) => {
@@ -75,25 +76,30 @@ export function TrustTab() {
               </button>
             )}
           </span>
-          <span className="cu-tools">
-          <Seg
-            label="Sort"
-            value={sort}
-            onChange={(v) => {
-              setSort(v)
-              setPage(1)
-            }}
-            options={[
-              { value: 'name', label: 'Name A–Z' },
-              { value: 'low', label: 'Lowest trust' },
-              { value: 'high', label: 'Highest trust' },
-            ]}
-          />
+          <label className="qx-filters text-sm">
+            Low on
+            <select
+              aria-label="Show people low on a data quality dimension"
+              value={dim}
+              onChange={(e) => {
+                setDim(e.target.value)
+                setPage(1)
+              }}
+            >
+              <option value="">Any quality</option>
+              <option value="overall">Overall quality</option>
+              {DIMENSIONS.map((d) => (
+                <option key={d.key} value={d.key}>
+                  {d.label}
+                </option>
+              ))}
+            </select>
+          </label>
           <label className="lx-search">
             <Icon name="search" size={15} />
             <input
-              placeholder="Search name or customer ID"
-              aria-label="Search name or customer ID"
+              placeholder="Search name or ID"
+              aria-label="Search name or ID"
               value={q}
               onChange={(e) => {
                 setQ(e.target.value)
@@ -101,16 +107,16 @@ export function TrustTab() {
               }}
             />
           </label>
-          </span>
         </div>
         <div className="table-wrap">
           <table className="sx-table">
             <thead>
               <tr>
-                <th>Customer</th>
-                <th style={{ width: 200 }}>Trust score</th>
+                <th>Person</th>
+                <th style={{ width: 190 }}>Trust score</th>
+                <th>Data quality</th>
                 <th>Found in</th>
-                <th>Status</th>
+                <th>Holds it back</th>
                 <th aria-label="Open" />
               </tr>
             </thead>
@@ -118,16 +124,11 @@ export function TrustTab() {
               {d.results.map((x) => (
                 <tr key={x.person} tabIndex={0} onClick={() => open(x.person)} onKeyDown={(e) => e.key === 'Enter' && open(x.person)}>
                   <td className="is-main">
-                    <span className="cu-person">
-                      <Avatar name={x.name_from === 'id' ? '#' : x.name} />
-                      <span className="cu-side">
-                        <b className={x.name_from === 'id' ? 'cu-noname' : undefined}>{x.name}</b>
-                        <small>
-                          {x.sources.length} system{x.sources.length === 1 ? '' : 's'}
-                          {x.name_from === 'raw' && ' · name fails its rule'}
-                          {x.name_from === 'id' && ' · no name in any system'}
-                        </small>
-                      </span>
+                    <span className="cu-side">
+                      <b>
+                        {x.name || 'No name'} {x.approved && <Pill tone="ok">Approved</Pill>}
+                      </b>
+                      <small>{x.person}</small>
                     </span>
                   </td>
                   <td data-label="Trust score">
@@ -136,6 +137,9 @@ export function TrustTab() {
                       <b className="num">{x.score ?? '—'}</b>
                       <Pill tone={toneOf(x.band)}>{x.band}</Pill>
                     </span>
+                  </td>
+                  <td data-label="Data quality">
+                    <QualityBars dq={x.dq} floor={d.quality_min} />
                   </td>
                   <td data-label="Found in">
                     <span className="tr-chips">
@@ -146,17 +150,7 @@ export function TrustTab() {
                       ))}
                     </span>
                   </td>
-                  <td data-label="Status">
-                    {x.holds.length ? (
-                      <span title={x.holds.join('. ')}>
-                        <Pill tone="warn">Needs review</Pill>
-                      </span>
-                    ) : x.approved ? (
-                      <Pill tone="ok">Approved</Pill>
-                    ) : (
-                      <Pill tone="plain">Proposed</Pill>
-                    )}
-                  </td>
+                  <td data-label="Holds it back">{x.holds.length ? <span className="is-bad-text text-sm">{x.holds.join('; ')}</span> : <span className="muted text-sm">—</span>}</td>
                   <td className="dq-go">
                     <Icon name="chevron-right" size={16} />
                   </td>
@@ -164,16 +158,69 @@ export function TrustTab() {
               ))}
               {d.results.length === 0 && (
                 <tr>
-                  <td colSpan={5} className="muted sx-empty">
-                    No customer matches.
+                  <td colSpan={6} className="muted sx-empty">
+                    No person matches.
                   </td>
                 </tr>
               )}
             </tbody>
           </table>
         </div>
-        <Pager page={page} pages={pages} onPage={setPage} text={`${n(d.count)} customers`} />
+        <Pager page={page} pages={pages} onPage={setPage} text={`${n(d.count)} people · lowest score first`} />
       </section>
     </>
   )
 }
+
+// The five rules of one record: score, its weight (20% each by default, set on Settings), its points, and why.
+export function RulesTable({ record: r, weights }: { record: PersonDetail['records'][number]; weights?: Record<string, number> }) {
+  const w = (key: string) => weights?.[key] ?? 20
+  const share = (key: (typeof RULES)[number]['key']) => ((r.parts[key].score * w(key)) / 100).toFixed(1).replace(/\.0$/, '')
+  return (
+    <div className="table-wrap">
+      <table className="lx-mini tr-rules">
+        <thead>
+          <tr>
+            <th>Rule</th>
+            <th className="num">Score</th>
+            <th className="num">Weight</th>
+            <th className="num">Points</th>
+            <th>Why</th>
+          </tr>
+        </thead>
+        <tbody>
+          {RULES.map((rule) => {
+            const part = r.parts[rule.key]
+            return (
+              <tr key={rule.key}>
+                <td className="is-main">
+                  <Explain title={rule.label} text={rule.how}>
+                    {rule.label}
+                  </Explain>
+                </td>
+                <td className="num" data-label="Score">
+                  <b className={part.score >= 75 ? 'is-good-text' : part.score >= 50 ? undefined : 'is-bad-text'}>{part.score}</b>
+                </td>
+                <td className="num muted" data-label="Weight">{w(rule.key)}%</td>
+                <td className="num" data-label="Points">{share(rule.key)}</td>
+                <td className="text-sm tr-why">{part.why}</td>
+              </tr>
+            )
+          })}
+        </tbody>
+        <tfoot>
+          <tr>
+            <td colSpan={3}>
+              <b>Trust score</b>
+            </td>
+            <td className="num">
+              <b>{r.trust}</b>
+            </td>
+            <td className="muted text-sm">{RULES.map((rule) => share(rule.key)).join(' + ')}</td>
+          </tr>
+        </tfoot>
+      </table>
+    </div>
+  )
+}
+

@@ -11,12 +11,19 @@ export function useRegexCheck(pattern: string) {
   useEffect(() => {
     setCheck(null)
     if (!pattern.trim()) return
+    let live = true // an answer for an older pattern (or a box since cleared) must not show
     const timer = setTimeout(() => {
-      api.regexCheck(pattern).then(setCheck, () => setCheck(null))
+      api.regexCheck(pattern).then(
+        (got) => live && setCheck(got),
+        () => live && setCheck(null),
+      )
     }, 300)
-    return () => clearTimeout(timer)
+    return () => {
+      live = false
+      clearTimeout(timer)
+    }
   }, [pattern])
-  return check
+  return pattern.trim() ? check : null
 }
 
 export function RegexVerdict({ check }: { check: RegexCheck | null }) {

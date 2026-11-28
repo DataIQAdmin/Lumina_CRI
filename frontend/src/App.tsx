@@ -9,16 +9,18 @@ import { Loader } from './components/Loader'
 import { ToastProvider } from './components/Toasts'
 import { OrganizationGate } from './components/OrganizationGate'
 import { WakingBanner } from './components/WakingBanner'
-import { GOLDEN_READY } from './features'
 import { ORG_BASE } from './organization'
 import { AuditPage } from './pages/AuditPage'
 import { ChangePasswordPage } from './pages/ChangePasswordPage'
-import { CustomersPage } from './pages/CustomersPage'
 import { DataQualityPage } from './pages/DataQualityPage'
 import { FieldMappingPage } from './pages/FieldMappingPage'
-import { GoldenPage } from './pages/GoldenPage'
 import { RegexLibraryPage } from './pages/RegexLibraryPage'
 import { ConnectorSetupPage } from './pages/ConnectorSetupPage'
+import { CustomersDataVisualPage } from './pages/CustomersDataVisualPage'
+import { CustomersPage } from './pages/CustomersPage'
+import { GoldenPage } from './pages/GoldenPage'
+import { QualityPage } from './pages/QualityPage'
+import { ReviewQueuePage } from './pages/ReviewQueuePage'
 import { HomePage } from './pages/HomePage'
 import { SourcesPage } from './pages/SourcesPage'
 import { LoginPage } from './pages/LoginPage'
@@ -63,27 +65,20 @@ function Routed() {
       <Route element={<Layout />}>
         <Route index element={<HomePage />} />
         <Route path="/sources" element={<SourcesPage />} />
-        {GOLDEN_READY ? (
-          <>
-            <Route path="/customers" element={<CustomersPage />} />
-            {can('manage_sources') && <Route path="/customers/mapping" element={<FieldMappingPage />} />}
-            <Route path="/customers/:person" element={<GoldenPage />} />
-          </>
-        ) : (
-          <>
-            <Route path="/customers" element={<UnderBuildingPage title="Customers and golden records" />} />
-            <Route path="/customers/*" element={<UnderBuildingPage title="Customers and golden records" />} />
-          </>
-        )}
-        <Route path="/review" element={<UnderBuildingPage title="Match review" />} />
-        <Route path="/approvals" element={<UnderBuildingPage title="Approvals" />} />
+        <Route path="/customers" element={<CustomersPage />} />
+        <Route path="/customers/:person" element={<GoldenPage />} />
+        <Route path="/review" element={<Navigate to="/customers?tab=match" replace />} />
+        {can('view_matches') && <Route path="/approvals" element={<ReviewQueuePage />} />}
+        <Route path="/data-quality" element={<QualityPage />} />
         <Route path="/compliance" element={<UnderBuildingPage title="Compliance" />} />
+        {can('view_breakdown') && <Route path="/customers-data-visual" element={<CustomersDataVisualPage />} />}
         {can('view_audit') && <Route path="/audit" element={<AuditPage />} />}
         <Route path="/connectors" element={<Navigate to="/sources" replace />} />
         <Route path="/profiling" element={<DataQualityPage stage="profiling" />} />
         <Route path="/rules" element={<DataQualityPage stage="rules" />} />
         {can('manage_sources') && <Route path="/regex" element={<RegexLibraryPage />} />}
         <Route path="/silver" element={<DataQualityPage stage="silver" />} />
+        {can('manage_sources') && <Route path="/field-mapping" element={<FieldMappingPage />} />}
         {can('manage_connectors') && <Route path="/connectors/new" element={<NewConnectorPage />} />}
         {can('manage_connectors') && <Route path="/connectors/:code" element={<ConnectorSetupPage />} />}
         <Route path="/how-it-works" element={<UnderBuildingPage title="How it works" />} />

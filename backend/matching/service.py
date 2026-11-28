@@ -4,21 +4,22 @@ that share something, link the sure ones and queue the rest for a person, then g
 Decisions people made ("same person", "not the same") are kept across runs.
 """
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 
 from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
 
 from ingestion.models import FieldMap, RawTable
-from ingestion.rules import Clock, compile_rule, judged_rows, table_rules, text_of
+from ingestion.rules import judged_rows
 from sources.models import Source
 
 from . import normalize
-from .models import MatchPair, MatchRun, Profile
+from .models import GoldenRecord, MatchPair, MatchRun, Person, Profile
 from .score import candidate_pairs, score, status_of
 from .settings import current
 from .trust import score_all
+from .golden_store import save_all as save_golden
 
 LINKS = ("customer_id", "updated_at")
 DECIDED = (MatchPair.CONFIRMED, MatchPair.REJECTED)
@@ -36,18 +37,15 @@ def build_profiles(source):
     """{customer id: profile} of one source. Every customer with a row in a mapped table gets a profile (all rows
     are scored); its values come only from clean rows. When a customer has several clean rows in a table (two phone
     numbers), the newest one counts. rows: how many of the customer's rows there are and how many are clean;
-    held: fields that have a value only in held-back rows. raw: every field with a value, clean or not, and whether
-    it passes its own column rule, for the trust score (silver rows are only read, never changed)."""
+    held: fields that have a value only in held-back rows."""
     profiles = defaultdict(lambda: {"values": {}, "keys": {}, "tables": {}, "updated_at": None,
-                                    "rows": {"total": 0, "clean": 0}, "held": set(), "raw": {}})
+                                    "rows": {"total": 0, "clean": 0}, "held": set()})
     for name, fields in _mapping(source).items():
         table = RawTable.objects.filter(source=source, name=name).first()
         if table is None or fields.get("customer_id") not in (table.columns or []):
             continue
         at = {f: table.columns.index(c) for f, c in fields.items() if c in table.columns}
-        rules = {c: compile_rule(p) for c, p in table_rules(table).items()}
-        clock = Clock()
-        best, held, fallback = {}, defaultdict(set), {}
+        best, held = {}, defaultdict(set)
         for position, plain, shown, passed in judged_rows(table):
             key = normalize.text(plain[at["customer_id"]])
             if not key:
@@ -59,39 +57,21 @@ def build_profiles(source):
                 p["updated_at"] = when
             if not passed:
                 held[key] |= {f for f, i in at.items() if f not in LINKS and normalize.text(plain[i])}
-                kept = fallback.get(key)
-                if kept is None or (when and (kept[0] is None or _later(when, kept[0]))):
-                    fallback[key] = (when, plain, shown)
                 continue
             p["rows"]["clean"] += 1
             kept = best.get(key)
             if kept is None or (when and (kept[0] is None or _later(when, kept[0]))):
                 best[key] = (when, plain, shown)
-        def note(p, field, i, plain, shown):
-            compiled = rules.get(table.columns[i])
-            fix = normalize.NORMALIZERS.get(field)
-            p["raw"][field] = {"value": normalize.text(shown[i]),
-                               "key": (fix(plain[i]) if fix else normalize.text(plain[i]).lower()) or "",
-                               "tested": compiled is not None,
-                               "passed": compiled is None or clock.matches(compiled, text_of(plain[i])),
-                               "table": table.name}
-
         for key, (when, plain, shown) in best.items():
             p = profiles[key]
             for field, i in at.items():
                 if field in LINKS or not normalize.text(shown[i]):
                     continue
-                note(p, field, i, plain, shown)
                 p["values"][field] = normalize.text(shown[i])
                 p["tables"][field] = table.name
                 clean = normalize.NORMALIZERS.get(field)
                 if clean:
                     p["keys"][field] = clean(plain[i])
-        for key, (when, plain, shown) in fallback.items():
-            p = profiles[key]
-            for field, i in at.items():
-                if field not in LINKS and field not in p["raw"] and normalize.text(shown[i]):
-                    note(p, field, i, plain, shown)
         for key, fields_held in held.items():
             profiles[key]["held"] |= fields_held
     out = {}
@@ -114,27 +94,64 @@ def _aware(d):
     return d if d.tzinfo else timezone.make_aware(d)
 
 
+SIGNATURE = ("person", "values", "keys", "tables", "updated_at", "rows", "held", "trust", "parts", "holds", "band")
+BUILT = ("values", "keys", "tables", "updated_at", "rows", "held")
+
+
+def _snapshot():
+    """{profile id: (person, everything a golden record is built from)}: compared before and after a run to find
+    the people whose golden record must be built again."""
+    return {row[0]: row[1:] for row in Profile.objects.values_list("id", *SIGNATURE)}
+
+
+def _settings_mark(settings):
+    import hashlib
+    import json
+
+    return hashlib.sha1(json.dumps(settings, sort_keys=True, default=str).encode()).hexdigest()
+
+
+def _save_profiles(source, built_profiles):
+    """Create, update and delete one source's profiles in bulk. Returns the keys it has now."""
+    existing = {p.key: p for p in Profile.objects.filter(source=source)}
+    new, changed = [], []
+    for key, built in built_profiles.items():
+        fields = {**{f: built[f] for f in BUILT}, "updated_at": _aware(built["updated_at"])}
+        p = existing.get(key)
+        if p is None:
+            new.append(Profile(source=source, key=key, **fields))
+        elif any(getattr(p, f) != v for f, v in fields.items()):
+            for f, v in fields.items():
+                setattr(p, f, v)
+            changed.append(p)
+    Profile.objects.bulk_create(new, batch_size=1000)
+    Profile.objects.bulk_update(changed, list(BUILT), batch_size=1000)
+    return set(built_profiles)
+
+
 @transaction.atomic
-def run(user=""):
-    """Rebuild all profiles and pairs. Returns the summary shown on screen."""
+def run(user="", full=False):
+    """Rebuild all profiles and pairs, then the golden records of only the people whose records changed (all of
+    them when full, or when the golden record settings changed since the last run). Returns the summary shown on
+    screen; "rebuilt" says how many people had their golden record built again."""
+    settings = current()
+    mark = _settings_mark(settings)
+    last = MatchRun.objects.order_by("-id").first()
+    full = full or last is None or (last.summary or {}).get("settings") != mark
+    before = _snapshot()
+
     kept = {(p.a.source_id, p.a.key, p.b.source_id, p.b.key): (p.status, p.decided_by, p.decided_at)
             for p in MatchPair.objects.filter(status__in=DECIDED).select_related("a", "b")}
     MatchPair.objects.all().delete()
-    seen = set()
-    for source in Source.objects.filter(enabled=True, field_maps__isnull=False).distinct():
-        for key, built in build_profiles(source).items():
-            Profile.objects.update_or_create(source=source, key=key, defaults={
-                "values": built["values"], "keys": built["keys"], "tables": built["tables"],
-                "updated_at": _aware(built["updated_at"]), "rows": built["rows"], "held": built["held"], "raw": built["raw"]})
-            seen.add((source.id, key))
-    for p in Profile.objects.all():
-        if (p.source_id, p.key) not in seen:
-            p.delete()
+    sources = list(Source.objects.filter(enabled=True, field_maps__isnull=False).distinct())
+    for source in sources:
+        keys = _save_profiles(source, build_profiles(source))
+        Profile.objects.filter(source=source).exclude(key__in=keys).delete()
+    Profile.objects.exclude(source__in=sources).delete()
 
     profiles = {p.id: p for p in Profile.objects.select_related("source")}
     flat = {pid: {"key": p.key, "keys": p.keys, "values": p.values} for pid, p in profiles.items()}
     made = []
-    settings = current()
     for x, y in candidate_pairs(flat):
         total, points, conflicts = score(flat[x], flat[y], settings["points"])
         a, b = profiles[x], profiles[y]
@@ -142,18 +159,32 @@ def run(user=""):
         status = decision[0] if decision else status_of(total, conflicts, settings["auto"], settings["review"])
         if status:
             made.append(MatchPair(a=a, b=b, score=total, points=points, conflicts=conflicts, status=status,
-                                  settings_version=settings["version"],
                                   decided_by=decision[1] if decision else "", decided_at=decision[2] if decision else None))
-    MatchPair.objects.bulk_create(made)
+    MatchPair.objects.bulk_create(made, batch_size=1000)
     regroup()
     score_all()
+    after = _snapshot()
+    if full:
+        persons = None
+    else:
+        persons = {after[i][0] for i in after if before.get(i) != after[i]}
+        persons |= {before[i][0] for i in before if after.get(i) != before[i]}
+        persons |= set(Profile.objects.exclude(person="").exclude(
+            person__in=GoldenRecord.objects.values("person")).values_list("person", flat=True))
+        persons.discard("")
+    save_golden(persons)
     summary = summarize()
-    MatchRun.objects.create(ran_by=user, summary=summary)
+    summary["rebuilt"] = len({v[0] for v in after.values() if v[0]}) if persons is None else len(persons)
+    MatchRun.objects.create(ran_by=user, summary={**summary, "settings": mark})
     return summary
 
-
 def regroup():
-    """Put linked profiles (matched automatically or confirmed by a person) into one person each."""
+    """Put linked profiles (matched automatically or confirmed by a person) into one person each, and give each person
+    a stable customer ID (Person, "C-10001").
+
+    A group keeps the ID most of its records already had. When a person splits (a record kept apart), the bigger part
+    keeps the ID and the rest get the ID they had before or a new one. When two people merge, the one with more records
+    keeps its ID. Ties go to the lower number. A new ID is never one used before."""
     ids = list(Profile.objects.values_list("id", flat=True))
     parent = {i: i for i in ids}
 
@@ -168,8 +199,35 @@ def regroup():
     groups = defaultdict(list)
     for i in ids:
         groups[root(i)].append(i)
-    for members in groups.values():
-        Profile.objects.filter(id__in=members).update(person=f"P-{min(members)}")
+    had = dict(Profile.objects.filter(person__startswith="C-").values_list("id", "person"))
+    known = set(Person.objects.values_list("number", flat=True))
+    claimed, chosen, fresh = set(), {}, []
+    for members in sorted(groups.values(), key=lambda m: (-len(m), min(m))):
+        votes = Counter(had[i] for i in members if i in had and had[i] not in claimed and _number(had[i]) in known)
+        if votes:
+            code = min(votes, key=lambda c: (-votes[c], _number(c)))
+        else:
+            code = None
+            fresh.append(members)
+        if code:
+            claimed.add(code)
+            chosen[code] = members
+    number = max(known, default=Person.FIRST - 1)
+    new = []
+    for members in fresh:
+        number += 1
+        new.append(Person(number=number))
+        chosen[f"C-{number}"] = members
+    Person.objects.bulk_create(new)
+    # One write per batch, not one per person: each query is a trip to the database server.
+    current_ids = dict(Profile.objects.values_list("id", "person"))
+    moved = [Profile(id=i, person=code) for code, members in chosen.items() for i in members
+             if current_ids.get(i) != code]
+    Profile.objects.bulk_update(moved, ["person"], batch_size=1000)
+
+
+def _number(code):
+    return int(code[2:]) if code[2:].isdigit() else -1
 
 
 def summarize():
@@ -197,6 +255,7 @@ def decide(pair, same, user=""):
     pair.save(update_fields=["status", "decided_by", "decided_at"])
     regroup()
     score_all()
+    save_golden()
     pair.a.refresh_from_db(fields=["person"])
     pair.b.refresh_from_db(fields=["person"])
 
@@ -211,5 +270,6 @@ def keep_apart(profile, user=""):
     count = links.update(status=MatchPair.REJECTED, decided_by=user, decided_at=timezone.now())
     regroup()
     score_all()
+    save_golden()
     profile.refresh_from_db(fields=["person"])
     return count

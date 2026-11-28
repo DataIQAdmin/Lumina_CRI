@@ -43,7 +43,7 @@ def organization_health(tenant):
     """Counts and dates for one organization's health card. Nothing that identifies a customer."""
     from audit.models import AuditEvent
     from ingestion.models import SourceRecord
-    from mdm.models import Customer, MatchSuggestion
+    from matching.models import MatchPair, Profile
     from sources.models import Source
 
     with schema_context(tenant.schema_name):
@@ -51,12 +51,12 @@ def organization_health(tenant):
         return {
             "users": User.objects.filter(is_active=True).count(),
             "admins": User.objects.filter(is_active=True, is_superuser=True).count(),
-            "customers": Customer.objects.visible().count(),
+            "customers": Profile.objects.exclude(person="").values("person").distinct().count(),
             "source_records": SourceRecord.objects.filter(source__enabled=True, active=True).count(),
             "sources_enabled": sources.filter(enabled=True).count(),
             "sources_total": sources.count(),
             "last_sync": _iso(sources.aggregate(m=Max("last_synced_at"))["m"]),
-            "pending_reviews": MatchSuggestion.objects.visible().filter(status=MatchSuggestion.PENDING).count(),
+            "pending_reviews": MatchPair.objects.filter(status=MatchPair.REVIEW).count(),
             "last_activity": _iso(AuditEvent.objects.aggregate(m=Max("at"))["m"]),
         }
 
