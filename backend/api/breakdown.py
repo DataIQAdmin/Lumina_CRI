@@ -13,7 +13,7 @@ from datetime import date
 from accounts.roles import can
 from compliance.models import KycRecord
 from compliance.services import today
-from matching.golden_store import LIVE, pan_hash_of
+from matching.golden_store import LIVE, pan_hashes
 from matching.models import GoldenRecord, GoldenValue, Profile
 from matching.settings import current as matching_settings
 from matching.trust import person_score
@@ -68,12 +68,13 @@ def people_facts():
                                         ).values("record__person", "field", "value"):
         golden.setdefault(v["record__person"], {})[v["field"]] = v["value"]
     kyc = {k.pan_hash: k for k in KycRecord.objects.all()}
+    pans = pan_hashes(profiles)
 
     facts = []
     for person, mine in profiles.items():
         values = golden.get(person, {})
         _, band, _ = person_score(mine, bands)
-        pan = pan_hash_of(person, mine)
+        pan = pans.get(person, "")
         record = kyc.get(pan) if pan else None
         facts.append({
             "id": person,

@@ -67,6 +67,35 @@ def pan_hash_of(person, profiles=None):
     return next((p.keys["pan"] for p in profiles if p.keys.get("pan")), "")
 
 
+def pan_hashes(profiles_by_person):
+    """pan_hash_of for many people at once: {person: PAN fingerprint or ""} from {person: [their profiles]}.
+    A few queries in all instead of a few per person (the customer breakdown reads every person)."""
+    from security.fields import reveal
+
+    from . import normalize
+
+    newest = {}
+    for r in GoldenRecord.objects.filter(person__in=list(profiles_by_person)).order_by("person", "-version"
+                                                                                     ).values("id", "person", "status"):
+        newest.setdefault(r["person"], r)
+    live = {r["id"]: person for person, r in newest.items() if r["status"] in LIVE}
+    pans = {live[v.record_id]: v
+            for v in GoldenValue.objects.filter(record_id__in=list(live), field="pan").select_related("correction")}
+    wanted = {v.profile_id for v in pans.values() if v.profile_id and not v.correction_id}
+    keys = dict(Profile.objects.filter(id__in=wanted).values_list("id", "keys")) if wanted else {}
+
+    out = {}
+    for person, profiles in profiles_by_person.items():
+        value = pans.get(person)
+        if value and value.correction_id:
+            out[person] = normalize.identity(reveal("pan", value.correction.value))
+        elif value and value.profile_id:
+            out[person] = (keys.get(value.profile_id) or {}).get("pan", "")
+        else:
+            out[person] = next((p.keys["pan"] for p in profiles if p.keys.get("pan")), "")
+    return out
+
+
 def reveal_value(person, field):
     """The full PAN or CKYC number of the person's golden record, or "" when none. From an approved correction, or
     from the encrypted copy of the source row the golden value came from (matching never keeps it readable)."""
