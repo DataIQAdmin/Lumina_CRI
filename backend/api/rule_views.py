@@ -25,6 +25,7 @@ from ingestion.regex_ai import generate as ai_generate
 from ingestion.regex_ai import suggest as ai_suggest
 from ingestion.regex_library import READY_REGEXES
 from ingestion.rules import RuleError, compile_rule, split, table_rules
+from ingestion.rules import counts as rule_counts
 from ingestion.rules import examples as rule_examples
 from ingestion.rules import preview as preview_rule
 from ingestion.rules import test_table as test_rule
@@ -68,15 +69,15 @@ def rules(request, code):
         if error:
             return error
         applied = table_rules(table)
+        try:
+            tested = rule_counts(table)["columns"]  # one cached pass for every applied rule, not one per column
+        except RuleError:
+            tested = {}
         columns = []
         for c in table.columns:
             entry = {"name": c, "pattern": applied.get(c, "")}
-            if entry["pattern"]:
-                try:
-                    tested = preview_rule(table, c, entry["pattern"])
-                    entry.update(passed=tested["passed"], total=tested["total"])
-                except RuleError:
-                    pass
+            if entry["pattern"] and c in tested:
+                entry.update(passed=tested[c]["passed"], total=tested[c]["total"])
             columns.append(entry)
         return Response({"name": table.name, "rows": table.rows, "columns": columns})
     name, column, pattern = _column_from(request)
@@ -266,9 +267,9 @@ def test(request):
 
 
 def _silver_json(table):
-    passed, rejected = split(table)
-    return {"name": table.name, "rows": table.rows, "rules": len(table_rules(table)), "passed": len(passed),
-            "rejected": len(rejected), "read_at": table.read_at.isoformat()}
+    found = rule_counts(table)  # cached until the table is read again or its rules change
+    return {"name": table.name, "rows": table.rows, "rules": len(found["columns"]), "passed": found["passed"],
+            "rejected": found["rejected"], "read_at": table.read_at.isoformat()}
 
 
 @api_view(["GET"])
@@ -334,7 +335,7 @@ def pipeline(request):
         silver = 0
         for table in RawTable.objects.filter(source__column_rules__isnull=False).distinct().select_related("source"):
             try:
-                silver += len(split(table)[0])
+                silver += rule_counts(table)["passed"]  # shares the per-table cache with the Silver screens
             except RuleError:
                 pass
         cache.set(key, silver, 60 * 60)

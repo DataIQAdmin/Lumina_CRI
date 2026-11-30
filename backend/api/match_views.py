@@ -122,10 +122,19 @@ def decide(request, pk):
 # ---------------- trust scores of people ----------------
 
 def _people():
-    """{person: [profiles]} with their sources."""
+    """{person: [profiles]} with their sources. Only what the list and export show is read (person, key, trust,
+    band, holds, the name and the source name): full profiles carry large JSON columns and take seconds to load."""
+    from types import SimpleNamespace
+
+    from django.db.models.fields.json import KeyTextTransform
+
     out = {}
-    for p in Profile.objects.select_related("source").order_by("person", "-trust"):
-        out.setdefault(p.person, []).append(p)
+    found = (Profile.objects.annotate(name=KeyTextTransform("name", "values")).order_by("person", "-trust")
+             .values_list("person", "key", "trust", "band", "holds", "name", "source__name"))
+    for person, key, trust, band, holds, name, source in found:
+        out.setdefault(person, []).append(SimpleNamespace(
+            key=key, trust=trust, band=band, holds=holds or [], values={"name": name or ""},
+            source=SimpleNamespace(name=source)))
     return out
 
 

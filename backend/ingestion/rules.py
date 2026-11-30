@@ -119,6 +119,46 @@ def split(table):
     return passed, rejected
 
 
+def counts(table):
+    """{"passed", "rejected", "columns": {column: {"passed", "total"}}} of a table under its applied rules, from one
+    pass over its rows. Kept in the cache until the table is read again or its rules change (both change the key),
+    so list screens do not run every rule over every row on each visit."""
+    import hashlib
+
+    from django.core.cache import cache
+    from django.db import connection
+
+    applied = table_rules(table)
+    if not applied:
+        return {"passed": 0, "rejected": 0, "columns": {}}
+    state = repr((getattr(connection, "schema_name", ""), table.id, table.read_at.isoformat(),
+                  sorted(applied.items())))
+    key = "rule-counts:" + hashlib.sha256(state.encode()).hexdigest()
+    found = cache.get(key)
+    if found is not None:
+        return found
+    rules = [(table.columns.index(c), c, compile_rule(p)) for c, p in applied.items()]
+    clock = Clock()
+    passed = rejected = 0
+    per = {c: 0 for _, c, _ in rules}
+    total = 0
+    for _, plain, _ in rows_of(table):
+        total += 1
+        broken = False
+        for i, c, compiled in rules:
+            if clock.matches(compiled, text_of(plain[i])):
+                per[c] += 1
+            else:
+                broken = True
+        if broken:
+            rejected += 1
+        else:
+            passed += 1
+    found = {"passed": passed, "rejected": rejected, "columns": {c: {"passed": n, "total": total} for c, n in per.items()}}
+    cache.set(key, found, 60 * 60)
+    return found
+
+
 def test_table(table, pattern):
     """How well a regex fits every column of a table: [{column, matched, filled}], best fit first. Empty values are
     left out, so a column is judged only on what it holds."""
