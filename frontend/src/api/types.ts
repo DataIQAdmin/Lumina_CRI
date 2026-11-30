@@ -637,6 +637,8 @@ export interface RulePreview {
   total: number
   passed: number
   failed: number
+  empty?: number // blank values in the column
+  matched?: number // filled values the regex fits
   sample: { position: number; value: unknown; passed: boolean }[]
 }
 

@@ -26,7 +26,10 @@ export function SourcesPage() {
   const [open, setOpen] = useState<Source | null>(null)
   const list = sources.data?.results ?? []
   const kinds = ['All', ...Array.from(new Set(list.map(kindOf)))]
-  const shown = list.filter((s) => (kind === 'All' || kindOf(s) === kind) && s.name.toLowerCase().includes(q.trim().toLowerCase()))
+  // Switched-off connectors go last; otherwise the server's order is kept (sort is stable).
+  const shown = list
+    .filter((s) => (kind === 'All' || kindOf(s) === kind) && s.name.toLowerCase().includes(q.trim().toLowerCase()))
+    .sort((a, b) => Number(!a.enabled) - Number(!b.enabled))
   const profiled = (code: string) => raw.data?.sources.find((s) => s.code === code)
 
   return (

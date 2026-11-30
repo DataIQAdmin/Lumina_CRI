@@ -37,7 +37,8 @@ export function DataQualityPage({ stage }: { stage: Stage }) {
   if (raw.error) return <ErrorAlert message={raw.error} />
   if (!raw.data) return <Loader kind="scan" label="Loading sources" />
 
-  const sources = raw.data.sources
+  // Switched-off connectors go last; otherwise the server's order is kept (sort is stable).
+  const sources = [...raw.data.sources].sort((a, b) => Number(!a.enabled) - Number(!b.enabled))
   const src = sources.find((s) => s.code === params.get('source'))
   const single = params.get('table')
   let list = params.getAll('t')
@@ -220,6 +221,28 @@ function ConnectorWorkspace({ source, stage, canManage, onSelectTables, onOpenTa
   const rulesTarget = `/rules?source=${encodeURIComponent(source.code)}`
   const allTables = tables.map((table) => table.name)
   const openTable = (name: string) => onOpenTable(name, allTables.length ? allTables : [name])
+  // Ready-made rules exist only for the Axis demo systems; other connectors show no button.
+  const recommended = useApi(() => (canManage && stage === 'rules' ? api.ruleRecommended(source.code) : Promise.resolve(null)), [source.code, stage, canManage])
+  const [applying, setApplying] = useState(false)
+  const [applyNote, setApplyNote] = useState<{ ok: boolean; text: string } | null>(null)
+  const ready = recommended.data
+  const applyRecommended = async () => {
+    if (!ready) return
+    const sure = window.confirm(`Apply ${n(ready.total)} recommended rules to ${n(ready.tables.length)} tables? Columns that already have a rule will get the recommended one instead.`)
+    if (!sure) return
+    setApplying(true)
+    setApplyNote(null)
+    try {
+      const done = await api.ruleApplyRecommended(source.code)
+      setApplyNote({ ok: true, text: `Applied ${n(done.applied)} rules to ${n(done.tables)} tables.` })
+      silver.reload()
+      recommended.reload()
+    } catch (e) {
+      setApplyNote({ ok: false, text: (e as Error).message })
+    } finally {
+      setApplying(false)
+    }
+  }
 
   return (
     <>
@@ -235,9 +258,25 @@ function ConnectorWorkspace({ source, stage, canManage, onSelectTables, onOpenTa
           ) : stage === 'silver' ? (
             <button type="button" className="btn btn-primary" disabled>Apply rules</button>
           ) : (
-            <button type="button" className="btn btn-primary" disabled={!canManage} onClick={onSelectTables}>{action} <Icon name="chevron-right" size={15} /></button>
+            <span className="row">
+              {ready && ready.total > 0 && (
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={applying || ready.already === ready.total}
+                  title={ready.already === ready.total ? 'All recommended rules are already applied' : undefined}
+                  onClick={applyRecommended}
+                >
+                  <Icon name="sliders" size={15} />{' '}
+                  {applying ? 'Applying…' : ready.already === ready.total ? 'Recommended rules applied' : `Apply recommended rules (${n(ready.total - ready.already)})`}
+                </button>
+              )}
+              <button type="button" className="btn btn-primary" disabled={!canManage} onClick={onSelectTables}>{action} <Icon name="chevron-right" size={15} /></button>
+            </span>
           )}
         </div>
+        {applyNote && (applyNote.ok ? <p className="dq-access-note">{applyNote.text}</p> : <ErrorAlert message={applyNote.text} />)}
+        {recommended.error && <ErrorAlert message={recommended.error} />}
         {stage !== 'profiling' && !canManage && <p className="dq-access-note">Ask a data steward or administrator to view rule and silver status for this connector.</p>}
         {raw.error && <ErrorAlert message={raw.error} />}
         {silver.error && <ErrorAlert message={silver.error} />}

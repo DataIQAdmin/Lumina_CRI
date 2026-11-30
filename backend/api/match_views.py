@@ -14,7 +14,7 @@ from audit.services import record
 from matching import service
 from matching import golden_store
 from matching.settings import SettingsError, current, clean as clean_settings, GOLDEN_FIELDS, GOLDEN_LABELS, RULES
-from matching.models import GoldenRecord, MatchPair, MatchRun, PersonCorrection, Profile
+from matching.models import GoldenRecord, GoldenValue, MatchPair, MatchRun, PersonCorrection, Profile
 from matching.score import LABELS as MATCH_LABELS
 from matching.trust import person_score
 
@@ -509,9 +509,10 @@ def review_queue(request):
     for c in PersonCorrection.objects.filter(status=PersonCorrection.PENDING):
         pending.setdefault(c.person, []).append(c)
     newest = {}
-    for r in GoldenRecord.objects.order_by("person", "-version"):
+    for r in GoldenRecord.objects.order_by("person", "-version").only("id", "person", "version", "status", "conflicts",
+                                                                      "dq"):
         newest.setdefault(r.person, r)
-    items = []
+    found = []
     for person, r in newest.items():
         if r.status not in LIVE:
             continue
@@ -519,13 +520,21 @@ def review_queue(request):
         low = [d for d in DIMENSIONS if open_record and (r.dq or {}).get(d) is not None and r.dq[d] < floor]
         conflict = open_record and r.conflicts > 0
         fixes = pending.get(person, [])
-        if not (conflict or low or fixes):
-            continue
-        name = r.items.filter(field="name").values_list("value", flat=True).first() or ""
+        if conflict or low or fixes:
+            found.append((person, r, low, conflict, fixes))
+    # Names and conflicting fields of every record in the queue in two queries, not two per record.
+    ids = [r.id for _, r, _, _, _ in found]
+    names = dict(GoldenValue.objects.filter(record_id__in=ids, field="name").values_list("record_id", "value"))
+    clashes = {}
+    for record_id, label in GoldenValue.objects.filter(record_id__in=ids, conflict=True).order_by(
+            "record_id", "position").values_list("record_id", "label"):
+        clashes.setdefault(record_id, []).append(label)
+    items = []
+    for person, r, low, conflict, fixes in found:
         items.append({
-            "person": person, "name": name, "version": r.version, "status": r.status,
+            "person": person, "name": names.get(r.id) or "", "version": r.version, "status": r.status,
             "reasons": [x for x, on in (("conflict", conflict), ("quality", bool(low)), ("correction", bool(fixes))) if on],
-            "conflicts": list(r.items.filter(conflict=True).values_list("label", flat=True)) if conflict else [],
+            "conflicts": clashes.get(r.id, []) if conflict else [],
             "low": {d: r.dq[d] for d in low},
             "quality": (r.dq or {}).get("overall"),
             "corrections": [_correction_json(c) for c in fixes],

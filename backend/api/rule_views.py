@@ -6,8 +6,12 @@ Rules, and a tester that tries one on every column so people can see where it fi
 also need view_pii.
 """
 
+import hashlib
 from collections import Counter
 
+from django.core.cache import cache
+from django.db import connection, transaction
+from django.db.models import Count, Max
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes, throttle_classes
 from rest_framework.response import Response
@@ -56,7 +60,9 @@ def _column_from(request):
 @permission_classes(RULES)
 def rules(request, code):
     """GET /api/rules/<code>/?table=<name>  The columns of a table with their applied rules.
-    POST {table, column, pattern}  Apply a regex to a column, replacing the one it had."""
+    POST {table, column, pattern}  Apply a regex to a column, replacing the one it had.
+    POST {table, rules: [{column, pattern}, ..]}  Apply a regex to each of several columns at once. Every rule is
+    checked first; if any fails, none is saved. Answers {results: [{column, passed, failed, total}]}."""
     if request.method == "GET":
         table, error = _table_from(code, request.query_params.get("table"))
         if error:
@@ -77,6 +83,31 @@ def rules(request, code):
     table, error = _table_from(code, name)
     if error:
         return error
+    many = request.data.get("rules")
+    if many is not None:
+        if not isinstance(many, list) or not many or not all(isinstance(r, dict) for r in many):
+            return _bad("Choose at least one column.")
+        wanted = {}  # column: pattern, in order; a repeated column keeps its last regex
+        for r in many:
+            wanted[str(r.get("column") or "")] = str(r.get("pattern") or "")
+        missing = [c for c in wanted if c not in table.columns]
+        if missing:
+            return _bad(f"This table has no column {missing[0] or '(blank)'}.")
+        results = []
+        for c, p in wanted.items():  # check every rule before saving any
+            try:
+                tested = preview_rule(table, c, p)
+            except RuleError as exc:
+                return _bad(f"{c}: {exc}")
+            results.append({"column": c, "passed": tested["passed"], "failed": tested["failed"],
+                            "total": tested["total"]})
+        with transaction.atomic():
+            for c, p in wanted.items():
+                ColumnRule.objects.update_or_create(source=table.source, table=table.name, column=c,
+                                                    defaults={"pattern": p, "applied_by": request.user.username})
+        record(request, AuditEvent.CONNECTOR_CHANGED, target=f"source {code}",
+               rule=", ".join(f"{table.name}.{c}" for c in wanted))
+        return Response({"results": results})
     if column not in table.columns:
         return _bad("This table has no such column.")
     try:
@@ -292,14 +323,23 @@ def pipeline(request):
     from ingestion.connectors.catalog import BY_TYPE
 
     readable = [t for t, entry in BY_TYPE.items() if entry["adapter"] is not None]
-    silver = 0
-    for table in RawTable.objects.filter(source__column_rules__isnull=False).distinct().select_related("source"):
-        try:
-            silver += len(split(table)[0])
-        except RuleError:
-            pass
+    tables = RawTable.objects.aggregate(n=Count("id"), last=Max("read_at"))
+    rules = ColumnRule.objects.aggregate(n=Count("id"), last=Max("applied_at"))
+    # Counting silver rows runs every rule over every row, so it is kept until a table is read again or a rule
+    # is added, changed or removed (the counts and newest times below change then).
+    state = ":".join(str(x) for x in (connection.schema_name, tables["n"], tables["last"], rules["n"], rules["last"]))
+    key = "pipeline-silver:" + hashlib.sha256(state.encode()).hexdigest()  # no spaces: safe for any cache backend
+    silver = cache.get(key)
+    if silver is None:
+        silver = 0
+        for table in RawTable.objects.filter(source__column_rules__isnull=False).distinct().select_related("source"):
+            try:
+                silver += len(split(table)[0])
+            except RuleError:
+                pass
+        cache.set(key, silver, 60 * 60)
     return Response({"connectors": Source.objects.filter(connector_type__in=readable).count(),
-                     "tables": RawTable.objects.count(), "rules": ColumnRule.objects.count(), "silver": silver})
+                     "tables": tables["n"], "rules": rules["n"], "silver": silver})
 
 
 @api_view(["GET", "POST"])

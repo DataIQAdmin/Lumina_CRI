@@ -276,6 +276,18 @@ export const api = {
     post<RulePreview>(`/rules/${code}/preview/`, { table, column, pattern }),
   ruleApply: (code: string, table: string, column: string, pattern: string) =>
     post<{ passed: number; failed: number; total: number }>(`/rules/${code}/`, { table, column, pattern }),
+  // Ready-made rules for this connector's tables (Axis demo systems only): how many, and applying all of them.
+  ruleRecommended: (code: string) =>
+    get<{ tables: { table: string; rules: number; already: number }[]; total: number; already: number }>(
+      `/rules/${code}/recommended/`,
+    ),
+  ruleApplyRecommended: (code: string) => post<{ applied: number; tables: number }>(`/rules/${code}/recommended/`),
+  // A regex for each of several columns; nothing is saved unless every rule is fine.
+  ruleApplyMany: (code: string, table: string, rules: { column: string; pattern: string }[]) =>
+    post<{ results: { column: string; passed: number; failed: number; total: number }[] }>(`/rules/${code}/`, {
+      table,
+      rules,
+    }),
   ruleRemove: (code: string, table: string, column: string) =>
     post<{ removed: number }>(`/rules/${code}/remove/`, { table, column }),
   regexGenerate: (wish: string, history: { role: 'user' | 'assistant'; text: string; regex?: string }[] = []) =>
