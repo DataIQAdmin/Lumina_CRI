@@ -77,14 +77,22 @@ def preview(table, column, pattern):
     compiled = compile_rule(pattern)
     i = table.columns.index(column)
     clock = Clock()
-    results = [(position, shown[i], clock.matches(compiled, text_of(plain[i])))
-               for position, plain, shown in rows_of(table)]
+    results, empty, matched = [], 0, 0
+    for position, plain, shown in rows_of(table):
+        text = text_of(plain[i])
+        ok = clock.matches(compiled, text)
+        if text.strip():
+            matched += ok
+        else:
+            empty += 1
+        results.append((position, shown[i], ok))
     passed = [r for r in results if r[2]]
     failed = [r for r in results if not r[2]]
     show_failed = max(PREVIEW_ROWS // 2, PREVIEW_ROWS - len(passed))
     chosen = failed[:show_failed]
     chosen += passed[:PREVIEW_ROWS - len(chosen)]
-    return {"total": len(results), "passed": len(passed), "failed": len(failed),
+    # empty: blank values; matched: filled values the regex fits. A screen judges the fit on filled values only.
+    return {"total": len(results), "passed": len(passed), "failed": len(failed), "empty": empty, "matched": matched,
             "sample": [{"position": p, "value": v, "passed": ok} for p, v, ok in sorted(chosen, key=lambda r: r[0])]}
 
 

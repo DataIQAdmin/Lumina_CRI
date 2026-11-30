@@ -33,8 +33,11 @@ export function HomePage() {
     let live = true
     api.rawSources().then(async ({ sources: raw }) => {
       const found: (Attention & { weight: number })[] = []
-      for (const s of raw.filter((x) => x.tables > 0)) {
-        const t = await api.rawTables(s.code).catch(() => null)
+      const withTables = raw.filter((x) => x.tables > 0)
+      // All connectors at once, not one after another.
+      const all = await Promise.all(withTables.map((s) => api.rawTables(s.code).catch(() => null)))
+      for (const [i, s] of withTables.entries()) {
+        const t = all[i]
         t?.tables
           .filter((x) => x.to_check)
           .forEach((x) =>

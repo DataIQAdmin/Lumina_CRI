@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { type ReactNode, useEffect, useState } from 'react'
 
 import { api } from '../api/client'
 import type { ReadyRegex, RegexCheck, RegexLibrary, RulePreview } from '../api/types'
@@ -33,6 +33,57 @@ export function RegexVerdict({ check }: { check: RegexCheck | null }) {
       <Icon name={check.valid ? 'check' : 'alert'} size={14} />
       {check.valid ? 'This is a proper regular expression.' : check.error}
     </p>
+  )
+}
+
+// How well a proper regex fits a column's real values, tried shortly after typing stops. Nothing is applied.
+// null while waiting, or when it cannot be tried (no access to the rows, or the check failed).
+export function useRuleFit(code: string, table: string, column: string, pattern: string, valid: boolean) {
+  const [fit, setFit] = useState<{ pattern: string; column: string; result: RulePreview } | null>(null)
+  useEffect(() => {
+    if (!valid || !column) return
+    let live = true
+    const timer = setTimeout(() => {
+      api.rulePreview(code, table, column, pattern).then(
+        (result) => live && setFit({ pattern, column, result }),
+        () => live && setFit(null),
+      )
+    }, 500)
+    return () => {
+      live = false
+      clearTimeout(timer)
+    }
+  }, [code, table, column, pattern, valid])
+  return valid && fit && fit.pattern === pattern && fit.column === column ? fit.result : null
+}
+
+// Green from 80% of filled values, amber from 10%, red below. A warning only: a dirty column can fit badly.
+export function RuleFit({ result, column }: { result: RulePreview | null; column: string }) {
+  if (!result || result.matched === undefined) return null
+  const empty = result.empty ?? 0
+  const filled = result.total - empty
+  if (filled <= 0) {
+    return <p className="regex-verdict is-warn" role="status"><Icon name="alert" size={14} />{column} has no filled values to try this regex on.</p>
+  }
+  const share = Math.round((result.matched / filled) * 100)
+  const tone = share >= 80 ? 'is-good' : share >= 10 ? 'is-warn' : 'is-bad'
+  const text = share >= 80
+    ? `Matches ${n(result.matched)} of ${n(filled)} values (${share}%).`
+    : share >= 10
+      ? `Matches only ${n(result.matched)} of ${n(filled)} values (${share}%). Check the regex.`
+      : `Matches ${n(result.matched)} of ${n(filled)} values (${share}%). This regex doesn't fit ${column}.`
+  const wrong = result.sample.filter((s) => !s.passed && String(s.value ?? '').trim()).slice(0, 3)
+  return (
+    <div className={`regex-verdict ${tone}`} role="status">
+      <Icon name={tone === 'is-good' ? 'check' : 'alert'} size={14} />
+      <span>
+        {text}
+        {empty > 0 && <span className="muted"> {n(empty)} empty values not counted.</span>}
+        {tone !== 'is-good' && wrong.length > 0 && (
+          <span className="muted"> Not matching: {wrong.map((s) => <code key={s.position}>{String(s.value)}</code>).reduce<ReactNode[]>((all, c, i) => (i ? [...all, ', ', c] : [c]), [])}</span>
+        )}
+      </span>
+    </div>
   )
 }
 

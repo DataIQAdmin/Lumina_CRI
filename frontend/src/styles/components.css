@@ -5263,6 +5263,20 @@ button.link {
   color: var(--bad-text);
 }
 
+.regex-verdict.is-warn {
+  color: var(--warn-text);
+}
+
+/* The fit line can wrap onto a second line (empty count, values that do not match). */
+div.regex-verdict {
+  align-items: flex-start;
+}
+
+div.regex-verdict > svg {
+  flex: none;
+  margin-top: 3px;
+}
+
 .regex-list {
   list-style: none;
   margin: 0;

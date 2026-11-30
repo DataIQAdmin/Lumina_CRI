@@ -88,6 +88,10 @@ def test_preview_changes_nothing_and_shows_pass_and_fail(admin, code):
     body = admin.post(f"/api/rules/{code}/preview/", {"table": TABLE, "column": "Phone", "pattern": r"\d{10}"},
                       format="json").json()
     assert (body["total"], body["passed"], body["failed"]) == (3, 1, 2)  # the whole value must match
+    assert body["empty"] == 0
+    pan = admin.post(f"/api/rules/{code}/preview/", {"table": TABLE, "column": "PAN", "pattern": r"\w+"},
+                     format="json").json()
+    assert (pan["passed"], pan["empty"], pan["matched"]) == (2, 1, 2)  # C3 has no PAN
     assert [(s["value"], s["passed"]) for s in body["sample"]] == [
         ("9876543210", True), ("987654321", False), ("9876543", False)]
     assert not ColumnRule.objects.exists()
@@ -131,6 +135,22 @@ def test_a_rule_survives_reading_again_and_can_be_removed(admin, code):
 def test_a_bad_regex_is_not_applied(admin, code):
     assert rule(admin, code, "Phone", "([0-9").status_code == 400
     assert rule(admin, code, "Nope", r"\d+").status_code == 400
+    assert not ColumnRule.objects.exists()
+
+
+def test_each_column_gets_its_own_regex_in_one_go(admin, code):
+    got = admin.post(f"/api/rules/{code}/", {"table": TABLE, "rules": [
+        {"column": "Phone", "pattern": r"\d{10}"}, {"column": "CustomerID", "pattern": r"C\d"}]}, format="json")
+    assert got.status_code == 200
+    assert [(r["column"], r["passed"], r["total"]) for r in got.json()["results"]] == [
+        ("Phone", 1, 3), ("CustomerID", 3, 3)]
+    assert dict(ColumnRule.objects.values_list("column", "pattern")) == {"Phone": r"\d{10}", "CustomerID": r"C\d"}
+
+
+def test_several_rules_save_nothing_when_one_is_wrong(admin, code):
+    for rules in ([{"column": "Phone", "pattern": r"\d+"}, {"column": "Nope", "pattern": r"\d+"}],
+                  [{"column": "Phone", "pattern": r"\d+"}, {"column": "PAN", "pattern": "([0-9"}], []):
+        assert admin.post(f"/api/rules/{code}/", {"table": TABLE, "rules": rules}, format="json").status_code == 400
     assert not ColumnRule.objects.exists()
 
 
