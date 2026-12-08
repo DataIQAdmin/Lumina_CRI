@@ -47,7 +47,7 @@ export function HomePage() {
               title: `${x.name}: ${x.to_check} column${x.to_check === 1 ? ' needs' : 's need'} attention`,
               detail: s.name,
               action: 'Open',
-              to: `/profiling?${new URLSearchParams({ source: s.code, table: x.name })}`,
+              to: `/studio/data/profiling?${new URLSearchParams({ source: s.code, table: x.name })}`,
               weight: x.to_check ?? 0,
             }),
           )
@@ -66,9 +66,9 @@ export function HomePage() {
   const golden = quality.data?.records ?? 0
   const toReview = review.data?.count ?? 0
   const steps = [
-    { done: all.length > 0, title: 'Connect a source', detail: sources.data ? `${n(all.length)} connected` : '…', action: 'Add another', to: '/sources' },
-    { done: (c?.tables ?? 0) > 0, title: 'Profile source data', detail: c ? `${n(c.tables)} tables checked` : '…', action: 'Open profiling', to: '/profiling' },
-    { done: (c?.rules ?? 0) > 0, title: 'Apply quality rules', detail: c ? `${n(c.rules)} format rule${c.rules === 1 ? '' : 's'}` : '…', action: 'Manage rules', to: '/rules' },
+    { done: all.length > 0, title: 'Connect a source', detail: sources.data ? `${n(all.length)} connected` : '…', action: 'Add another', to: '/studio/data/sources' },
+    { done: (c?.tables ?? 0) > 0, title: 'Profile source data', detail: c ? `${n(c.tables)} tables checked` : '…', action: 'Open profiling', to: '/studio/data/profiling' },
+    { done: (c?.rules ?? 0) > 0, title: 'Apply quality rules', detail: c ? `${n(c.rules)} format rule${c.rules === 1 ? '' : 's'}` : '…', action: 'Manage rules', to: '/studio/data/rules' },
     {
       done: golden > 0,
       title: 'Customers and golden records',

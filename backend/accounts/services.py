@@ -14,6 +14,7 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.utils import timezone
 
+from .pages import PAGES, extra_pages_of, pages_of, role_page_rows, role_pages
 from .models import AccountProfile
 from .roles import ADMIN, GROUPS, LABELS, role_of
 
@@ -37,9 +38,10 @@ def temporary_password():
             continue
 
 
-def user_json(user):
+def user_json(user, rows=None):
     role = role_of(user)
     profile = getattr(user, "lumina_profile", None)
+    pages = pages_of(user, rows)
     return {
         "id": user.id,
         "username": user.username,
@@ -52,6 +54,12 @@ def user_json(user):
         "last_login": user.last_login.isoformat() if user.last_login else None,
         "date_joined": user.date_joined.isoformat(),
         "must_change_password": bool(profile and profile.must_change_password),
+        "created_by": profile.created_by if profile else "",
+        "extra_pages": extra_pages_of(user),
+        "role_pages": role_pages(role, rows),
+        # Pages this person can open (None = every page) and how many that is.
+        "pages": pages,
+        "pages_count": len(PAGES) if pages is None else len(pages),
     }
 
 
@@ -101,7 +109,7 @@ def create_user(actor, username, first_name, last_name, role):
 
 
 @transaction.atomic
-def update_user(actor, user, role=None, is_active=None, first_name=None, last_name=None):
+def update_user(actor, user, role=None, is_active=None, first_name=None, last_name=None, extra_pages=None):
     """Change a person's role, status or name. Returns {field: [old, new]} for the audit log."""
     changes = {}
     if user.pk == actor.pk and (role not in (None, role_of(user)) or is_active is False):
@@ -123,6 +131,17 @@ def update_user(actor, user, role=None, is_active=None, first_name=None, last_na
     if role is not None and role != role_of(user):
         changes["role"] = [role_of(user), role]
         _set_role(user, role)
+
+    if extra_pages is not None:
+        if not isinstance(extra_pages, list) or any(p not in PAGES for p in extra_pages):
+            raise UserAdminError("Extra pages must be a list of known page keys.")
+        profile, _ = AccountProfile.objects.get_or_create(user=user)
+        clean = [p for p in PAGES if p in extra_pages]
+        if clean != extra_pages_of(user):
+            changes["extra_pages"] = [extra_pages_of(user), clean]
+            profile.extra_pages = clean
+            profile.save(update_fields=["extra_pages"])
+            user.lumina_profile = profile
 
     if is_active is not None and is_active != user.is_active:
         changes["is_active"] = [user.is_active, is_active]

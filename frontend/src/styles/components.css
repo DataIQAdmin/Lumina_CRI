@@ -9662,3 +9662,416 @@ td.num .count-button {
     opacity: 0.6;
   }
 }
+
+/* ============ Collapsible rail (desktop) ============ */
+/* Open by default with names. The arrow button collapses it to icons only; hovering an icon then shows its name (.rail-tip). */
+@media (min-width: 901px) {
+  .shell.rail-collapsed {
+    --rail-width: 68px;
+  }
+
+  .shell.rail-collapsed .sidebar,
+  .shell.rail-collapsed .sidebar:hover,
+  .shell.rail-collapsed .sidebar:focus-within {
+    width: var(--rail-width);
+    padding: 16px 10px;
+    align-items: center;
+    box-shadow: none;
+  }
+
+  .shell.rail-collapsed .sidebar .rail-text,
+  .shell.rail-collapsed .sidebar .nav-label {
+    display: none;
+  }
+
+  .shell.rail-collapsed .sidebar .brand {
+    padding: 0;
+  }
+
+  .shell.rail-collapsed .sidebar .nav-group {
+    width: 100%;
+    align-items: center;
+  }
+
+  .shell.rail-collapsed .sidebar .nav-group + .nav-group {
+    padding-top: 12px;
+    border-top: 1px solid var(--border);
+  }
+
+  .shell.rail-collapsed .sidebar .nav-link {
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+  }
+
+  .shell.rail-collapsed .sidebar .nav-link .nav-count,
+  .shell.rail-collapsed .sidebar:not(:hover):not(:focus-within) .nav-count {
+    position: absolute;
+    top: 3px;
+    right: 2px;
+    left: auto;
+    min-width: 16px;
+    margin: 0;
+    padding: 0 4px;
+    font-size: 10px;
+    line-height: 16px;
+  }
+
+  .shell.rail-collapsed .sidebar-foot {
+    flex-direction: column;
+    width: 100%;
+    padding: 12px 0 0;
+  }
+
+  .shell.rail-collapsed .sidebar-foot .btn-icon,
+  .shell.rail-collapsed .sidebar:not(:hover):not(:focus-within) .sidebar-foot .btn-icon {
+    visibility: visible;
+  }
+
+  .rail-tip {
+    position: fixed;
+    left: calc(var(--rail-width) + 8px);
+    z-index: 60;
+    transform: translateY(-50%);
+    padding: 6px 10px;
+    border-radius: var(--radius-sm, 6px);
+    background: #111;
+    color: #fff;
+    font-size: var(--text-sm);
+    font-weight: 500;
+    white-space: nowrap;
+    pointer-events: none;
+    box-shadow: 0 6px 16px rgb(0 0 0 / 0.2);
+  }
+
+  .rail-tip::before {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: -5px;
+    transform: translateY(-50%);
+    border: 5px solid transparent;
+    border-left: 0;
+    border-right-color: #111;
+  }
+
+  .rail-toggle {
+    position: absolute;
+    top: 22px;
+    right: -1px;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border: 1px solid var(--border);
+    border-right: 0;
+    border-radius: 6px 0 0 6px;
+    background: var(--surface);
+    color: var(--text-3);
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+  }
+
+  .rail-toggle:hover {
+    color: var(--text);
+  }
+
+  .rail-toggle svg {
+    transform: rotate(180deg);
+    transition: transform 150ms;
+  }
+
+  .shell.rail-collapsed .rail-toggle {
+    position: static;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+  }
+
+  .shell.rail-collapsed .rail-toggle svg {
+    transform: none;
+  }
+
+  .sidebar .brand {
+    padding-right: 28px;
+  }
+
+  .shell.rail-collapsed .sidebar .brand {
+    padding-right: 0;
+  }
+
+  .content {
+    transition: margin-left 180ms ease;
+  }
+}
+
+@media (max-width: 900px) {
+  .rail-tip,
+  .rail-toggle {
+    display: none;
+  }
+}
+
+/* ============ Studio ============ */
+.studio-nav,
+.studio-subnav {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 20px;
+  border-bottom: 1px solid var(--border);
+  overflow-x: auto;
+}
+
+.studio-tab,
+.studio-subtab {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  margin-bottom: -1px;
+  border-bottom: 2px solid transparent;
+  color: var(--text-2);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.studio-subtab {
+  padding: 8px 12px;
+  font-size: var(--text-sm);
+}
+
+.studio-tab:hover,
+.studio-subtab:hover {
+  color: var(--text);
+}
+
+.studio-tab.active,
+.studio-subtab.active {
+  border-bottom-color: var(--accent);
+  color: var(--accent-text);
+}
+
+.studio-access-col {
+  text-align: center;
+  font-size: var(--text-xs);
+  min-width: 72px;
+}
+
+.studio-access th[scope='row'] {
+  white-space: nowrap;
+  text-align: left;
+}
+
+.studio-access-actions {
+  display: flex;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+/* Studio > Tenant > Users */
+.su-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--border);
+}
+
+.su-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 220px;
+  padding: 0 4px 4px;
+  border-bottom: 1px solid var(--border-strong, var(--border));
+  color: var(--text-3);
+}
+
+.su-search input {
+  flex: 1;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  outline: none;
+}
+
+.su-filter {
+  width: auto;
+  height: 32px;
+  font-size: var(--text-sm);
+}
+
+.su-create {
+  margin-left: auto;
+}
+
+.su-table th {
+  font-size: 11px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.su-check {
+  width: 44px;
+}
+
+.su-user,
+.su-count {
+  color: var(--accent-text);
+  font-weight: 500;
+}
+
+.su-user:hover,
+.su-count:hover {
+  text-decoration: underline;
+}
+
+.su-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+
+.su-switch:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.su-knob {
+  position: relative;
+  width: 32px;
+  height: 18px;
+  border-radius: 999px;
+  background: var(--text-4);
+  transition: background 120ms;
+}
+
+.su-knob::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #fff;
+  transition: transform 120ms;
+}
+
+.su-switch.is-on .su-knob {
+  background: var(--accent);
+}
+
+.su-switch.is-on .su-knob::after {
+  transform: translateX(14px);
+}
+
+/* Studio > Tenant > one person */
+.person {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.person-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: fit-content;
+  color: var(--text-3);
+  font-size: var(--text-sm);
+}
+
+.person-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 18px;
+}
+
+.person-title h2 {
+  margin: 0;
+  font-size: 20px;
+}
+
+.person-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 16px 24px;
+  margin: 0;
+}
+
+.person-facts dt {
+  margin-bottom: 4px;
+  color: var(--text-3);
+  font-size: var(--text-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.person-facts dd {
+  margin: 0;
+}
+
+.person-pages {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 8px;
+}
+
+.person-page {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+}
+
+.person-page.is-role {
+  background: var(--surface-2);
+  cursor: default;
+}
+
+.person-page .muted {
+  margin-left: auto;
+}
+
+/* Studio sections hold whole pages: give their parts the same spacing a page gets (.page gap). */
+.studio-section {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  min-width: 0;
+}
+
+.studio-nav {
+  margin-bottom: 0;
+}
+
+.studio-section > .studio-subnav {
+  margin-bottom: 0;
+}
+
+/* Settings: the field list is much taller than the others. On wide screens it fills the right column alone, and
+   Source order, Trust score and Match score stack on the left, so no card leaves a gap under it. */
+@media (min-width: 1100px) {
+  .st-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .st-grid > :nth-child(1) { grid-column: 1; grid-row: 1; }
+  .st-grid > :nth-child(2) { grid-column: 2; grid-row: 1 / span 3; }
+  .st-grid > :nth-child(3) { grid-column: 1; grid-row: 2; }
+  .st-grid > :nth-child(4) { grid-column: 1; grid-row: 3; }
+}

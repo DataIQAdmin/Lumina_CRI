@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
+import { Link, NavLink, Navigate, Outlet, useLocation } from 'react-router-dom'
 
 import { api } from '../api/client'
 import type { Capability } from '../api/types'
@@ -22,44 +22,37 @@ const GROUPS: { label: string; items: (NavItem & { sub?: boolean })[] }[] = [
   {
     label: '',
     items: [
-      { to: '/', label: 'Home', icon: 'overview', end: true },
-      { to: '/sources', label: 'Sources', icon: 'connectors' },
-      { to: '/profiling', label: 'Data profiling', icon: 'shield' },
-      { to: '/rules', label: 'Rules', icon: 'sliders' },
-      { to: '/silver', label: 'Silver layer', icon: 'layers' },
-      { to: '/field-mapping', label: 'Field mapping', icon: 'merge', needs: ['manage_sources'] },
-      { to: '/regex', label: 'Regex library', icon: 'key', needs: ['manage_sources'] },
+      { to: '/', label: 'Home', icon: 'home', end: true },
       { to: '/customers', label: 'Customers', icon: 'customers' },
-      { to: '/approvals', label: 'Review queue', icon: 'check', needs: ['view_matches'] },
-      { to: '/data-quality', label: 'Data quality', icon: 'overview' },
+      { to: '/approvals', label: 'Review queue', icon: 'inbox', needs: ['view_matches'] },
+      { to: '/data-quality', label: 'Data quality', icon: 'gauge' },
     ],
   },
   {
     label: 'Admin',
     items: [
-      { to: '/settings', label: 'Settings', icon: 'sliders', needs: ['manage_settings'] },
-      { to: '/users', label: 'Users and roles', icon: 'customers', needs: ['manage_users'] },
-      { to: '/customers-data-visual', label: 'Customers data visual', icon: 'overview', needs: ['view_breakdown'] },
-      { to: '/audit', label: 'Audit log', icon: 'audit', needs: ['view_audit'] },
+      { to: '/studio', label: 'Studio', icon: 'studio', needs: ['manage_users'] },
+      { to: '/customers-data-visual', label: 'Customers data visual', icon: 'chart', needs: ['view_breakdown'] },
     ],
   },
 ]
 
+// Studio > Tenant > Page access works on these keys: the first part of the path ('' is Home).
+function pageKey(path: string) {
+  return path.split('/')[1] || 'home'
+}
+
+// Page keys an administrator can switch off per role (same list as backend accounts/pages.py).
+const LIMITABLE = new Set(['home', 'sources', 'profiling', 'rules', 'silver', 'field-mapping', 'regex', 'customers', 'approvals', 'data-quality', 'customers-data-visual', 'audit'])
+
 const PAGE_TITLES = [
-  { path: '/sources', title: 'Sources' },
   { path: '/connectors', title: 'Sources' },
   { path: '/customers-data-visual', title: 'Customers data visual' },
   { path: '/customers', title: 'Customers' },
   { path: '/approvals', title: 'Review queue' },
   { path: '/data-quality', title: 'Data quality' },
-  { path: '/audit', title: 'Audit log' },
-  { path: '/users', title: 'Users and roles' },
-  { path: '/settings', title: 'Settings' },
   { path: '/password', title: 'Change password' },
-  { path: '/profiling', title: 'Data profiling' },
-  { path: '/rules', title: 'Rules' },
-  { path: '/silver', title: 'Silver layer' },
-  { path: '/regex', title: 'Regex library' },
+  { path: '/studio', title: 'Studio' },
 ]
 
 export function Layout() {
@@ -73,6 +66,23 @@ export function Layout() {
   const [navOpen, setNavOpen] = useState(false)
   const [palette, setPalette] = useState(false)
   const [genieOpen, setGenieOpen] = useState(false)
+  // Desktop menu: open with names by default; the arrow collapses it to icons. Remembered on this browser.
+  const [collapsed, setCollapsed] = useState(() => localStorage.getItem('lumina.rail') === 'collapsed')
+  const toggleRail = () => {
+    setCollapsed((c) => {
+      localStorage.setItem('lumina.rail', c ? 'open' : 'collapsed')
+      return !c
+    })
+    setTip(null)
+  }
+  // Icon rail: the name of the hovered icon shows in a small label beside it.
+  const [tip, setTip] = useState<{ text: string; top: number } | null>(null)
+  const showTip = (text: string) => (e: React.MouseEvent | React.FocusEvent) => {
+    if (!collapsed) return
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect()
+    setTip({ text, top: r.top + r.height / 2 })
+  }
+  const tipProps = (text: string) => ({ onMouseEnter: showTip(text), onFocus: showTip(text), onMouseLeave: () => setTip(null), onBlur: () => setTip(null) })
   useScrollLock(navOpen)
   useEffect(() => onOpenGenie(() => setGenieOpen(true)), [])
   useEffect(() => {
@@ -118,20 +128,35 @@ export function Layout() {
     }
   }, [location.pathname, canSeeMatches, canApprove])
 
+  // A role limited in Studio sees only its pages. Pages outside the list (Studio, Settings, Users…) follow capabilities.
+  const pageAllowed = (path: string) => !user?.pages || !LIMITABLE.has(pageKey(path)) || user.pages.includes(pageKey(path))
+  const blocked = !pageAllowed(location.pathname)
+  const firstAllowed = user?.pages?.[0]
+
   const page = location.pathname === '/' ? { title: 'Home' } : PAGE_TITLES.find((p) => location.pathname.startsWith(p.path))
 
   return (
-    <div className={`shell${genieOpen ? ' genie-open' : ''}`}>
+    <div className={`shell${genieOpen ? ' genie-open' : ''}${collapsed ? ' rail-collapsed' : ''}`}>
       <aside id="main-nav" className={`sidebar${navOpen ? ' open' : ''}`} aria-label="Main navigation">
-        <Link to="/" className="brand" title="Go to Home" onClick={closeNav}>
+        <Link to="/" className="brand" onClick={closeNav} {...tipProps('Home')}>
           <BrandMark />
           <div className="rail-text">
             <div className="brand-name">Lumina</div>
             <div className="brand-sub">Data operations platform</div>
           </div>
         </Link>
+        <button
+          type="button"
+          className="rail-toggle"
+          onClick={toggleRail}
+          aria-label={collapsed ? 'Expand menu' : 'Collapse menu'}
+          aria-expanded={!collapsed}
+          {...tipProps(collapsed ? 'Expand menu' : 'Collapse menu')}
+        >
+          <Icon name="chevronRight" size={14} />
+        </button>
 
-        {GROUPS.map((group) => ({ ...group, items: group.items.filter((i) => !i.needs || i.needs.some((c) => user?.capabilities.includes(c))) }))
+        {GROUPS.map((group) => ({ ...group, items: group.items.filter((i) => (!i.needs || i.needs.some((c) => user?.capabilities.includes(c))) && pageAllowed(i.to)) }))
           .filter((group) => group.items.length > 0)
           .map((group) => (
           <nav key={group.label} className="nav-group" aria-label={group.label}>
@@ -141,7 +166,7 @@ export function Layout() {
               </div>
             )}
             {group.items.map((item) => (
-              <NavLink key={item.to} to={item.to} end={item.end} className={`nav-link${item.sub ? ' is-sub' : ''}`} onClick={closeNav}>
+              <NavLink key={item.to} to={item.to} end={item.end} className={`nav-link${item.sub ? ' is-sub' : ''}`} onClick={closeNav} aria-label={item.label} {...tipProps(item.label)}>
                 <Icon name={item.icon} />
                 <span className="rail-text">{item.label}</span>
                 {item.to === '/customers' && pending ? <span className="nav-count">{pending}</span> : null}
@@ -154,7 +179,9 @@ export function Layout() {
         ))}
 
         <div className="sidebar-foot">
-          <Avatar name={user?.name ?? ''} />
+          <span className="sidebar-avatar" {...tipProps(`${user?.name ?? ''} · ${user?.role_label ?? ''}`)}>
+            <Avatar name={user?.name ?? ''} />
+          </span>
           <div className="sidebar-user rail-text">
             <strong>{user?.name}</strong>
             <span>{user?.role_label}</span>
@@ -163,18 +190,23 @@ export function Layout() {
             type="button"
             className="btn btn-ghost btn-icon theme-toggle"
             onClick={toggleTheme}
-            title={theme === 'light' ? 'Switch to dark theme' : 'Switch to light theme'}
+            {...tipProps(theme === 'light' ? 'Dark theme' : 'Light theme')}
           >
             <Icon name={theme === 'light' ? 'moon' : 'sun'} label={theme === 'light' ? 'Dark theme' : 'Light theme'} />
           </button>
-          <Link to="/password" className="btn btn-ghost btn-icon" title="Change password" onClick={closeNav}>
+          <Link to="/password" className="btn btn-ghost btn-icon" onClick={closeNav} {...tipProps('Change password')}>
             <Icon name="key" label="Change password" />
           </Link>
-          <button type="button" className="btn btn-ghost btn-icon" onClick={logout} title="Sign out">
+          <button type="button" className="btn btn-ghost btn-icon" onClick={logout} {...tipProps('Sign out')}>
             <Icon name="logout" label="Sign out" />
           </button>
         </div>
       </aside>
+      {tip && !navOpen && (
+        <div className="rail-tip" role="tooltip" style={{ top: tip.top }}>
+          {tip.text}
+        </div>
+      )}
       {navOpen && <div className="nav-backdrop" onClick={closeNav} aria-hidden="true" />}
 
       <main className="content">
@@ -217,7 +249,15 @@ export function Layout() {
           <div className={`page${reading ? ' is-reading' : ''}`} aria-busy={reading}>
             {/* keyed by page: moving to another page clears an error shown on the last one */}
             <PageErrorBoundary key={location.pathname}>
-              <Outlet />
+              {blocked ? (
+                firstAllowed && firstAllowed !== pageKey(location.pathname) ? (
+                  <Navigate to={firstAllowed === 'home' ? '/' : `/${firstAllowed}`} replace />
+                ) : (
+                  <p className="muted">Your role does not have access to this page.</p>
+                )
+              ) : (
+                <Outlet />
+              )}
             </PageErrorBoundary>
           </div>
         </div>

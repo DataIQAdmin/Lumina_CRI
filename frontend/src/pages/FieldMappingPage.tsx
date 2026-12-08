@@ -20,7 +20,7 @@ export function FieldMappingPage() {
 
   const trail = (
     <nav className="dq-trail" aria-label="You are here">
-      <Link to="/sources">Sources</Link>
+      <Link to="/studio/data/sources">Sources</Link>
       <Icon name="chevron-right" size={13} />
       {chosen ? (
         <>
@@ -65,7 +65,7 @@ export function FieldMappingPage() {
       <section className="card">
         {list.length === 0 ? (
           <EmptyState icon="connectors" title="No sources yet">
-            Add a source first on <Link to="/sources">Sources</Link>.
+            Add a source first on <Link to="/studio/data/sources">Sources</Link>.
           </EmptyState>
         ) : (
           list.map((s) => (

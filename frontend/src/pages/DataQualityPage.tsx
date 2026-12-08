@@ -93,7 +93,7 @@ export function DataQualityPage({ stage }: { stage: Stage }) {
         {sources.length === 0 ? (
           <section className="card">
             <EmptyState icon="connectors" title="No sources yet">
-              <Link to="/sources">Add a source</Link> first.
+              <Link to="/studio/data/sources">Add a source</Link> first.
             </EmptyState>
           </section>
         ) : (
@@ -218,7 +218,7 @@ function ConnectorWorkspace({ source, stage, canManage, onSelectTables, onOpenTa
   const stageName = stage === 'profiling' ? 'Profiled tables' : stage === 'rules' ? 'Rules by table' : 'Silver layer tables'
   const action = stage === 'profiling' ? 'Profile new tables' : 'Apply rules'
   const hasRules = [...layer.values()].some((table) => table.rules > 0)
-  const rulesTarget = `/rules?source=${encodeURIComponent(source.code)}`
+  const rulesTarget = `/studio/data/rules?source=${encodeURIComponent(source.code)}`
   const allTables = tables.map((table) => table.name)
   const openTable = (name: string) => onOpenTable(name, allTables.length ? allTables : [name])
   // Ready-made rules exist only for the Axis demo systems; other connectors show no button.

@@ -2,7 +2,7 @@ from django.urls import include, path
 from rest_framework.routers import DefaultRouter
 
 from . import (admin_views, connector_views, ingest_views, interaction_views, mapping_views, match_views, profiling_views,
-               raw_views, rule_views, views)
+               raw_views, rule_views, studio_views, views)
 
 router = DefaultRouter()
 router.register("sources", views.SourceViewSet, basename="source")
@@ -48,6 +48,7 @@ urlpatterns = [
     path("rules/<slug:code>/suggest/", rule_views.suggest),
     path("rules/<slug:code>/remove/", rule_views.remove),
     path("rules/<slug:code>/recommended/", rule_views.recommended),
+    path("rules/<slug:code>/suggested/", rule_views.suggested),
     path("regex/check/", rule_views.check),
     path("regex/generate/", rule_views.generate),
     path("regex/library/", rule_views.library),
@@ -63,6 +64,7 @@ urlpatterns = [
     path("auth/logout/", views.logout_view),
     path("auth/me/", views.me),
     path("auth/change-password/", admin_views.change_password),
+    path("studio/page-access/", studio_views.page_access),
     path("settings/matching/", match_views.settings_view),
     path("settings/logo/", admin_views.organization_logo),
     path("connectors/catalog/", connector_views.catalog),

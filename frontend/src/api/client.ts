@@ -18,6 +18,7 @@ import type {
   Interaction,
   NewInteraction,
   OrgUser,
+  PageAccess,
   Page,
   RoleCode,
   Source,
@@ -204,8 +205,11 @@ export const api = {
   users: () => get<OrgUser[]>('/users/'),
   createUser: (body: { username: string; first_name: string; last_name: string; role: RoleCode }) =>
     post<OrgUser>('/users/', body),
-  updateUser: (id: number, body: Partial<Pick<OrgUser, 'role' | 'is_active' | 'first_name' | 'last_name'>>) =>
+  user: (id: number) => get<OrgUser>(`/users/${id}/`),
+  updateUser: (id: number, body: Partial<Pick<OrgUser, 'role' | 'is_active' | 'first_name' | 'last_name' | 'extra_pages'>>) =>
     patch<OrgUser>(`/users/${id}/`, body),
+  pageAccess: () => get<PageAccess>('/studio/page-access/'),
+  savePageAccess: (role: RoleCode, pages: string[] | null) => put<PageAccess>('/studio/page-access/', { role, pages }),
   resetPassword: (id: number) => post<OrgUser>(`/users/${id}/reset-password/`),
   saveLogo: (logo: string) => put<{ logo: string }>('/settings/logo/', { logo }),
 
@@ -282,6 +286,22 @@ export const api = {
       `/rules/${code}/recommended/`,
     ),
   ruleApplyRecommended: (code: string) => post<{ applied: number; tables: number }>(`/rules/${code}/recommended/`),
+  // A library regex for each mapped column with a fixed format, tried on the column's values. Applies nothing.
+  ruleSuggested: (code: string, table: string) =>
+    get<{
+      table: string
+      suggestions: {
+        column: string
+        field: string
+        label: string
+        name: string
+        pattern: string
+        matched: number
+        filled: number
+        empty: number
+        current: string
+      }[]
+    }>(`/rules/${code}/suggested/?table=${encodeURIComponent(table)}`),
   // A regex for each of several columns; nothing is saved unless every rule is fine.
   ruleApplyMany: (code: string, table: string, rules: { column: string; pattern: string }[]) =>
     post<{ results: { column: string; passed: number; failed: number; total: number }[] }>(`/rules/${code}/`, {

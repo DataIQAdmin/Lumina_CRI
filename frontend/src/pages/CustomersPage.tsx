@@ -113,7 +113,7 @@ export function CustomersPage() {
           {d.unmapped!.map((x, i) => (
             <span key={x.code}>
               {i > 0 && ', '}
-              <Link to={`/field-mapping?source=${x.code}`} className="link">
+              <Link to={`/studio/data/field-mapping?source=${x.code}`} className="link">
                 {x.name}
               </Link>
             </span>
@@ -125,7 +125,7 @@ export function CustomersPage() {
       {s.profiles === 0 ? (
         <section className="card">
           <EmptyState icon="customers" title="Nothing matched yet">
-            Matching uses each source's clean rows and its mapped fields. Finish a source in <Link to="/profiling">Data profiling</Link>, then run matching.
+            Matching uses each source's clean rows and its mapped fields. Finish a source in <Link to="/studio/data/profiling">Data profiling</Link>, then run matching.
           </EmptyState>
         </section>
       ) : tab === 'trust' ? (
