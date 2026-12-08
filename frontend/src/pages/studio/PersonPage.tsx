@@ -66,7 +66,7 @@ export function PersonPage() {
 
   const self = u.username === me?.username
   const pages = access.data?.pages ?? []
-  const fromRole = u.role_pages // null = every page
+  const fromRole = u.role_pages ?? null // null = every page
   const savedExtra = u.extra_pages ?? []
   const extraChanged = extra.length !== savedExtra.length || extra.some((k) => !savedExtra.includes(k))
 
