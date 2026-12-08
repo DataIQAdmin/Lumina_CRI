@@ -9,7 +9,7 @@ from rest_framework.test import APIClient
 from ingestion.bronze import profile_column
 from ingestion.clean_start import clean_start
 from ingestion.fake_people import fake_table
-from ingestion.models import ColumnRule, RawRow, RawTable
+from ingestion.models import ColumnRule, FieldMap, RawRow, RawTable
 from ingestion.regex_library import READY_REGEXES
 from ingestion.rules import RuleError, compile_rule
 from sources.models import Source
@@ -152,6 +152,26 @@ def test_several_rules_save_nothing_when_one_is_wrong(admin, code):
                   [{"column": "Phone", "pattern": r"\d+"}, {"column": "PAN", "pattern": "([0-9"}], []):
         assert admin.post(f"/api/rules/{code}/", {"table": TABLE, "rules": rules}, format="json").status_code == 400
     assert not ColumnRule.objects.exists()
+
+
+def test_mapped_columns_get_a_suggested_rule_that_fits(admin, code):
+    source = Source.objects.get(code=code)
+    for field, column in (("pan", "PAN"), ("mobile", "Phone"), ("email", "EmailAddress"), ("name", "CustomerName")):
+        FieldMap.objects.create(source=source, table=TABLE, field=field, column=column)
+    rule(admin, code, "PAN", r"\w+")
+    got = admin.get(f"/api/rules/{code}/suggested/", {"table": TABLE}).json()["suggestions"]
+    by = {s["column"]: s for s in got}
+    assert list(by) == ["Phone", "EmailAddress", "PAN"]  # table order; the free-text name gets none
+    assert (by["PAN"]["name"], by["PAN"]["matched"], by["PAN"]["filled"], by["PAN"]["empty"]) == ("PAN", 1, 2, 1)
+    assert by["PAN"]["current"] == r"\w+" and by["Phone"]["current"] == ""
+    assert (by["Phone"]["matched"], by["Phone"]["filled"]) == (1, 3)
+    assert (by["EmailAddress"]["matched"], by["EmailAddress"]["filled"]) == (2, 2)
+    assert ColumnRule.objects.count() == 1  # suggesting applies nothing
+
+
+def test_no_mapping_means_no_suggestions(admin, code):
+    assert admin.get(f"/api/rules/{code}/suggested/", {"table": TABLE}).json()["suggestions"] == []
+    assert admin.get(f"/api/rules/{code}/suggested/", {"table": "nope"}).status_code == 404
 
 
 def test_a_regex_that_runs_forever_is_stopped(admin, code, monkeypatch):

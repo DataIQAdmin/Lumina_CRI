@@ -61,7 +61,7 @@ export function ProfileJobPanel() {
   const viewResults = () => {
     const first = done[0]?.name
     profileJob.dismiss()
-    navigate(`/profiling?${new URLSearchParams({ source: job.code, ...(first ? { table: first } : {}) })}`)
+    navigate(`/studio/data/profiling?${new URLSearchParams({ source: job.code, ...(first ? { table: first } : {}) })}`)
   }
   const summary = over
     ? `Profiled ${done.length} of ${total} table${total === 1 ? '' : 's'}${failed.length ? `, ${failed.length} failed` : ''}`

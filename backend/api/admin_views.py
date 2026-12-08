@@ -10,6 +10,7 @@ from rest_framework.decorators import action, api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
+from accounts.pages import role_page_rows
 from accounts.services import (
     UserAdminError,
     change_own_password,
@@ -41,7 +42,14 @@ class UserViewSet(viewsets.ViewSet):
     permission_classes = [HasRole, requires("manage_users")]
 
     def list(self, request):
-        return Response([user_json(u) for u in list_users()])
+        rows = role_page_rows()
+        return Response([user_json(u, rows) for u in list_users()])
+
+    def retrieve(self, request, pk=None):
+        user = list_users().filter(pk=pk).first()
+        if user is None:
+            return Response({"detail": "No such user."}, status=status.HTTP_404_NOT_FOUND)
+        return Response(user_json(user))
 
     def create(self, request):
         data = request.data
@@ -68,6 +76,7 @@ class UserViewSet(viewsets.ViewSet):
                 is_active=_yes_no(data.get("is_active")),
                 first_name=data.get("first_name"),
                 last_name=data.get("last_name"),
+                extra_pages=data.get("extra_pages"),
             )
         except UserAdminError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)

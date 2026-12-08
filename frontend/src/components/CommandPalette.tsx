@@ -9,14 +9,15 @@ type Item = { label: string; hint: string; to: string }
 
 const PAGES: Item[] = [
   { label: 'Home', hint: 'Page', to: '/' },
-  { label: 'Sources', hint: 'Page', to: '/sources' },
-  { label: 'Data profiling', hint: 'Page', to: '/profiling' },
-  { label: 'Rules', hint: 'Page', to: '/rules' },
-  { label: 'Silver layer', hint: 'Page', to: '/silver' },
-  { label: 'Regex library', hint: 'Page', to: '/regex' },
+  { label: 'Sources', hint: 'Page', to: '/studio/data/sources' },
+  { label: 'Data profiling', hint: 'Page', to: '/studio/data/profiling' },
+  { label: 'Rules', hint: 'Page', to: '/studio/data/rules' },
+  { label: 'Silver layer', hint: 'Page', to: '/studio/data/silver' },
+  { label: 'Regex library', hint: 'Page', to: '/studio/data/regex' },
   { label: 'Customers and golden records', hint: 'Under development', to: '/customers' },
-  { label: 'Settings', hint: 'Page', to: '/settings' },
-  { label: 'Users and roles', hint: 'Page', to: '/users' },
+  { label: 'Settings', hint: 'Page', to: '/studio/settings' },
+  { label: 'Audit log', hint: 'Page', to: '/studio/audit' },
+  { label: 'Users and roles', hint: 'Page', to: '/studio/tenant/users' },
 ]
 
 // Ctrl+K: jump to any page or profiled table by typing its name.
@@ -33,7 +34,7 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
       const found: Item[] = []
       for (const s of sources.filter((x) => x.tables > 0)) {
         const t = await api.rawTables(s.code).catch(() => null)
-        t?.tables.forEach((x) => found.push({ label: x.name, hint: s.name, to: `/profiling?${new URLSearchParams({ source: s.code, table: x.name })}` }))
+        t?.tables.forEach((x) => found.push({ label: x.name, hint: s.name, to: `/studio/data/profiling?${new URLSearchParams({ source: s.code, table: x.name })}` }))
       }
       if (live) setTables(found)
     }, () => undefined)

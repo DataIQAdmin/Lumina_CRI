@@ -11,7 +11,7 @@ import { useToast } from '../components/Toasts'
 import { Avatar, Card, ErrorAlert, PageHeader, StatusBadge } from '../components/ui'
 import { useOrganization } from '../organization'
 
-const ROLES: { value: RoleCode; label: string; hint: string }[] = [
+export const ROLES: { value: RoleCode; label: string; hint: string }[] = [
   { value: 'agent', label: 'Contact centre agent', hint: 'Answers calls; sees masked details; records consent' },
   { value: 'relationship_manager', label: 'Relationship manager', hint: 'Full profiles; suggests corrections' },
   { value: 'steward', label: 'Data steward', hint: 'Merges duplicates, approves changes, syncs sources' },
@@ -194,7 +194,7 @@ export function UsersPage() {
   )
 }
 
-function AddUserCard({ onAdded }: { onAdded: (u: OrgUser) => void }) {
+export function AddUserCard({ onAdded }: { onAdded: (u: OrgUser) => void }) {
   const [username, setUsername] = useState('')
   const [first, setFirst] = useState('')
   const [last, setLast] = useState('')

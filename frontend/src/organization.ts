@@ -30,6 +30,10 @@ export async function lookupOrganization(code: string): Promise<Organization> {
   if (!response.ok) {
     throw new Error(data.detail ?? 'The server is still starting. Please try again in a minute.')
   }
+  // A reply without a code is not from the Lumina API (for example another app on the same port).
+  if (typeof data.code !== 'string' || !data.code) {
+    throw new Error('The server gave an unexpected reply. Check that the Lumina backend is running.')
+  }
   return data as Organization
 }
 

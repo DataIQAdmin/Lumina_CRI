@@ -52,6 +52,12 @@ export interface User {
   role_label: string
   capabilities: Capability[]
   must_change_password: boolean // true after an administrator set a temporary password
+  pages?: string[] | null // menu pages this role may open (Studio > Tenant); null = every page
+}
+
+export interface PageAccess {
+  pages: { key: string; label: string }[]
+  roles: { role: RoleCode; label: string; pages: string[] | null; users: number }[]
 }
 
 export type RoleCode = 'relationship_manager' | 'agent' | 'steward' | 'compliance' | 'admin'
@@ -70,6 +76,11 @@ export interface OrgUser {
   date_joined: string
   must_change_password: boolean
   temporary_password?: string // only in the reply that created it or reset it
+  created_by?: string
+  extra_pages?: string[] // pages switched on for this person only, on top of their role
+  role_pages?: string[] | null // pages their role gives; null = every page
+  pages?: string[] | null // everything they can open; null = every page
+  pages_count?: number
 }
 
 export interface TrustSettings {

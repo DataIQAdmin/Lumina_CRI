@@ -1,4 +1,5 @@
 import { type ReactNode, useState, useSyncExternalStore } from 'react'
+import { useNavigate } from 'react-router-dom'
 
 import { api } from '../../api/client'
 import type { ColumnCounts, RawSource, RawTable, SilverRows, SilverTable } from '../../api/types'
@@ -11,6 +12,7 @@ import { Icon } from '../Icon'
 import { Loader } from '../Loader'
 import { Legend, n, pct, Pill, Seg, Split } from '../Lx'
 import { RuleDialog } from '../RuleDialog'
+import { useToast } from '../Toasts'
 import { EmptyState, ErrorAlert } from '../ui'
 import { ColumnDialog } from './ColumnDialog'
 import { Bar, needsLook, PER_PAGE, Pager, status } from './kit'
@@ -148,6 +150,7 @@ function TableWork({
   const busy = useSyncExternalStore(profileJob.subscribe, profileJob.running)
   const [version, setVersion] = useState(0)
   const [fixing, setFixing] = useState<{ column?: string; start?: string } | null>(ask ? { column: ask.column, start: ask.regex } : null)
+  const navigate = useNavigate()
   const check = () => profileJob.start(source.code, source.name, [table])
   const p = profile.data
 
@@ -199,7 +202,14 @@ function TableWork({
           table={p}
           columns={columns}
           canViewRows={canViewRows}
-          onFix={canManage ? (column) => setFixing({ column }) : undefined}
+          // The rule editor lives on the Rules page: open it there on this table, with this column's rule dialog
+          // (the Rules page reads column= and opens it).
+          onFix={
+            canManage
+              ? (column) =>
+                  navigate(`/studio/data/rules?${new URLSearchParams({ source: source.code, step: 'rules', t: table, table, column })}`)
+              : undefined
+          }
         />
       )}
       {stage !== 'profiling' && !canManage && (
@@ -374,6 +384,135 @@ function Problems({
 
 // ---------------- 2. Rules ----------------
 
+// Suggested rules: field mapping says what each column holds (pan_no is the PAN), so the regex library's rule for
+// that field is offered, tried on the column's real values. Nothing is applied until "Apply".
+function SuggestedRules({
+  code,
+  table,
+  onEdit,
+  onChanged,
+}: {
+  code: string
+  table: string
+  onEdit: (column: string, pattern: string) => void
+  onChanged: () => void
+}) {
+  const toast = useToast()
+  const found = useApi(() => api.ruleSuggested(code, table), [code, table])
+  const list = found.data?.suggestions ?? []
+  const open = list.filter((s) => s.current !== s.pattern) // already applied as suggested: nothing to do
+  const [ticked, setTicked] = useState<string[] | null>(null)
+  // Ticked by default: columns with no rule yet and values the regex can be tried on.
+  const chosen = ticked ?? open.filter((s) => !s.current && s.filled > 0).map((s) => s.column)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  if (found.error) return <ErrorAlert message={found.error} />
+  if (!found.data || list.length === 0) return null
+
+  const toggle = (column: string) =>
+    setTicked(chosen.includes(column) ? chosen.filter((c) => c !== column) : [...chosen, column])
+  const apply = async () => {
+    setBusy(true)
+    setError(null)
+    try {
+      const rulesToApply = open.filter((s) => chosen.includes(s.column)).map((s) => ({ column: s.column, pattern: s.pattern }))
+      const done = await api.ruleApplyMany(code, table, rulesToApply)
+      toast('success', `Applied ${n(done.results.length)} suggested rule${done.results.length === 1 ? '' : 's'}.`)
+      setTicked(null)
+      found.reload()
+      onChanged()
+    } catch (e) {
+      setError((e as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <>
+      <div className="dq-sub">Suggested rules from field mapping</div>
+      <p className="muted text-sm dq-pad">
+        Field mapping says what these columns hold, so a regex from the library is suggested for each, tried on the real values. Empty values are not counted. Nothing changes until you apply.
+      </p>
+      <div className="table-wrap">
+        <table className="sx-table dq-rules">
+          <thead>
+            <tr>
+              <th aria-label="Apply" />
+              <th className="dq-rules-col">Column</th>
+              <th>Holds</th>
+              <th>Suggested rule</th>
+              <th className="dq-rules-pass">Fits</th>
+              <th className="dq-rules-edit" aria-label="Edit" />
+            </tr>
+          </thead>
+          <tbody>
+            {list.map((s) => {
+              const done = s.current === s.pattern
+              const share = s.filled ? Math.round((s.matched / s.filled) * 100) : 0
+              return (
+                <tr key={s.column}>
+                  <td>
+                    <input
+                      type="checkbox"
+                      aria-label={`Apply the suggested rule to ${s.column}`}
+                      disabled={done || busy}
+                      checked={!done && chosen.includes(s.column)}
+                      onChange={() => toggle(s.column)}
+                    />
+                  </td>
+                  <td className="is-main">
+                    <b className="dq-name">{s.column}</b>
+                  </td>
+                  <td data-label="Holds">{s.label}</td>
+                  <td data-label="Suggested rule">
+                    <span className="text-sm">{s.name}</span>
+                    <br />
+                    <code className="dq-pattern">{s.pattern}</code>
+                    {done ? (
+                      <Pill tone="ok">Applied</Pill>
+                    ) : s.current ? (
+                      <Pill tone="warn">Replaces current rule</Pill>
+                    ) : null}
+                  </td>
+                  <td data-label="Fits">
+                    {s.filled === 0 ? (
+                      <span className="muted text-sm">No filled values</span>
+                    ) : (
+                      <span className="dq-filled">
+                        <Bar value={share} tone={share >= 80 ? 'good' : 'warn'} />
+                        <span className="num text-sm">
+                          {share}% · {n(s.matched)} of {n(s.filled)}
+                          {s.empty ? <span className="muted"> · {n(s.empty)} empty</span> : null}
+                        </span>
+                      </span>
+                    )}
+                  </td>
+                  <td className="dq-go">
+                    <button type="button" className="btn btn-sm btn-ghost" disabled={busy} onClick={() => onEdit(s.column, s.pattern)}>
+                      Edit
+                    </button>
+                  </td>
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+      </div>
+      {error && <ErrorAlert message={error} />}
+      {open.length > 0 && (
+        <div className="row dq-pad">
+          <button type="button" className="btn btn-primary" disabled={busy || chosen.length === 0} onClick={apply}>
+            <Icon name="check" size={14} /> {busy ? 'Applying…' : `Apply ${n(chosen.length)} suggested rule${chosen.length === 1 ? '' : 's'}`}
+          </button>
+          <span className="muted text-sm">Rows that do not match are held back from the silver layer; the source data is not changed.</span>
+        </div>
+      )}
+    </>
+  )
+}
+
 function Rules({
   code,
   source,
@@ -415,6 +554,15 @@ function Rules({
       </p>
       {rules.error && <ErrorAlert message={rules.error} />}
       {!rules.data && !rules.error && <Loader kind="scan" label="Loading rules" />}
+      <SuggestedRules
+        code={code}
+        table={table}
+        onEdit={(column, pattern) => setFixing({ column, start: pattern })}
+        onChanged={() => {
+          rules.reload()
+          onChanged()
+        }}
+      />
       {todo.length > 0 && (
         <>
           <div className="dq-sub">Suggested: columns that need attention and have no rule</div>

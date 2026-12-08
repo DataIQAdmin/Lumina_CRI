@@ -234,7 +234,7 @@ export function RuleDialog({
           />
           <RegexVerdict check={check} />
           <RuleFit result={fit} column={column} />
-          <Link className="link text-sm" to="/regex">
+          <Link className="link text-sm" to="/studio/data/regex">
             Open the regex library
           </Link>
         </div>

@@ -8,6 +8,7 @@ from rest_framework.decorators import action, api_view, permission_classes, thro
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 
+from accounts.pages import pages_of
 from accounts.lockout import locked_message, org_lock_minutes
 from accounts.models import must_change_password
 from accounts.roles import LABELS, capabilities_of, role_of
@@ -76,6 +77,8 @@ def _user_json(user):
         "role": role,
         "role_label": LABELS.get(role, "No role"),
         "capabilities": capabilities_of(user),
+        # Menu pages this role may open (Studio > Tenant), or None for every page.
+        "pages": pages_of(user),
         "must_change_password": must_change_password(user),
     }
 

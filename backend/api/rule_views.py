@@ -26,6 +26,7 @@ from ingestion.regex_ai import suggest as ai_suggest
 from ingestion.regex_library import READY_REGEXES
 from ingestion.rules import RuleError, compile_rule, split, table_rules
 from ingestion.rules import counts as rule_counts
+from ingestion.rule_suggest import suggest as suggest_rules
 from ingestion.rules import examples as rule_examples
 from ingestion.rules import preview as preview_rule
 from ingestion.rules import test_table as test_rule
@@ -341,6 +342,21 @@ def pipeline(request):
         cache.set(key, silver, 60 * 60)
     return Response({"connectors": Source.objects.filter(connector_type__in=readable).count(),
                      "tables": tables["n"], "rules": rules["n"], "silver": silver})
+
+
+@api_view(["GET"])
+@permission_classes(RULES)
+def suggested(request, code):
+    """GET /api/rules/<code>/suggested/?table=<name>  A regex from the library for each mapped column with a fixed
+    format (PAN, mobile, email, dates...), with how well it fits the column's filled values. Nothing is applied:
+    the screen applies the chosen ones with POST /api/rules/<code>/ {table, rules}."""
+    table, error = _table_from(code, request.query_params.get("table"))
+    if error:
+        return error
+    try:
+        return Response({"table": table.name, "suggestions": suggest_rules(table)})
+    except RuleError as exc:
+        return _bad(str(exc))
 
 
 @api_view(["GET", "POST"])
