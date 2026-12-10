@@ -236,7 +236,7 @@ export function AddUserCard({ onAdded }: { onAdded: (u: OrgUser) => void }) {
           <input
             id="nu-user"
             className="input"
-            placeholder="e.g. priya.s"
+            placeholder="e.g. priya.s or priya.s@bank.in"
             autoCapitalize="none"
             spellCheck={false}
             value={username}

@@ -74,3 +74,9 @@ def fresh_rate_limits():
     from django.core.cache import cache
 
     cache.clear()
+
+
+@pytest.fixture(autouse=True)
+def _lockout_on(settings):
+    """Tests always check the sign-in lockout, even when a developer's .env has LOGIN_LOCKOUT=off."""
+    settings.LOGIN_LOCKOUT = True

@@ -7,6 +7,7 @@ The audit log already records every failed sign-in, so the count comes from ther
 import math
 from datetime import timedelta
 
+from django.conf import settings
 from django.utils import timezone
 
 MAX_FAILURES = 5
@@ -32,6 +33,8 @@ def _counted(failed):
 
 def org_lock_minutes(username):
     """Minutes this username is still locked inside the current organization (0 = not locked)."""
+    if not settings.LOGIN_LOCKOUT:
+        return 0
     from audit.models import AuditEvent
 
     since = timezone.now() - timedelta(minutes=LOCK_MINUTES)
@@ -44,6 +47,8 @@ def org_lock_minutes(username):
 
 def platform_lock_minutes(username):
     """The same rule for platform logins, counted from the platform activity log."""
+    if not settings.LOGIN_LOCKOUT:
+        return 0
     from tenants.models import PlatformEvent
 
     since = timezone.now() - timedelta(minutes=LOCK_MINUTES)

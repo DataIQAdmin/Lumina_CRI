@@ -43,7 +43,7 @@ function pageKey(path: string) {
 }
 
 // Page keys an administrator can switch off per role (same list as backend accounts/pages.py).
-const LIMITABLE = new Set(['home', 'sources', 'profiling', 'rules', 'silver', 'field-mapping', 'regex', 'customers', 'approvals', 'data-quality', 'customers-data-visual', 'audit'])
+const LIMITABLE = new Set(['home', 'customers', 'approvals', 'data-quality', 'customers-data-visual'])
 
 const PAGE_TITLES = [
   { path: '/connectors', title: 'Sources' },

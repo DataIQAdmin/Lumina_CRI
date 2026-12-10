@@ -46,7 +46,9 @@ class Command(BaseCommand):
         except (FileNotFoundError, ValueError) as exc:
             raise CommandError(str(exc)) from exc
         if kind == "mongodb":
-            collections, key = app_collections(bank, people)
+            # The app grows with core banking: per 100 core customers, 70 use the app, 27 more use only the app
+            # and 3 registered twice (bank_demo.SHARED, APP_ONLY, DUPLICATES).
+            collections, key = app_collections(bank, people, scale=max(1, customers // 100))
             url = getpass.getpass("Paste the mongodb ADMIN connection string (hidden), then press Enter: ").strip()
             if not url:
                 raise CommandError("No connection string given.")

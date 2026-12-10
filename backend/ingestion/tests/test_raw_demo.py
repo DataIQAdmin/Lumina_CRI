@@ -133,3 +133,24 @@ def test_mobile_app_overlaps_core_banking_like_a_real_bank(folder, monkeypatch):
     assert {len(d) for d in [collections["app_addresses"], collections["app_devices"]]} == {len(users)}
     again, _ = app_collections("hdfc", people)
     assert again == collections  # the same data every time
+
+
+def test_mobile_app_grows_with_core_banking(folder, monkeypatch):
+    from ingestion import bank_demo
+
+    monkeypatch.setattr(bank_demo, "SHARED", 20)
+    monkeypatch.setattr(bank_demo, "APP_ONLY", 7)
+    _, people = bank_demo.core_tables(folder, "axis", 45)
+    one, _ = bank_demo.app_collections("axis", people)
+    two, key = bank_demo.app_collections("axis", people, scale=2)
+    assert len(two["app_users"]) == 2 * len(one["app_users"]) == 2 * (20 + 7 + bank_demo.DUPLICATES)
+    assert sum(1 for k in key if k["core"]) == 40 and sum(1 for k in key if not k["core"]) == 14
+    assert sum(1 for k in key if len(k["app"]) == 2) == 2 * bank_demo.DUPLICATES
+    assert sorted(k["conflict"] for k in key if k["conflict"]) == ["dob", "dob", "pan", "pan"]
+    assert len({u["userId"] for u in two["app_users"]}) == len(two["app_users"])  # no user ID twice
+    try:
+        bank_demo.app_collections("axis", people, scale=3)  # 60 shared, only 45 in core banking
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("Sharing more customers than core banking has must fail.")

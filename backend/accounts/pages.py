@@ -2,21 +2,26 @@
 
 from .roles import ADMIN, LABELS
 
-# Page key -> label. Keys match the frontend menu paths without the leading slash ("" is Home).
-PAGES = {
-    "home": "Home",
-    "sources": "Sources",
-    "profiling": "Data profiling",
-    "rules": "Rules",
-    "silver": "Silver layer",
-    "field-mapping": "Field mapping",
-    "regex": "Regex library",
-    "customers": "Customers",
-    "approvals": "Review queue",
-    "data-quality": "Data quality",
-    "customers-data-visual": "Customers data visual",
-    "audit": "Audit log",
+# Menu pages a profile can switch on or off: page key -> (label, capability needed or None).
+# Keys match the frontend paths without the leading slash. Studio pages (sources, rules, settings, audit…) are
+# not here: Studio is for administrators only, and administrators always see everything.
+PAGE_INFO = {
+    "home": ("Home", None),
+    "customers": ("Customers", None),
+    "approvals": ("Review queue", "view_matches"),
+    "data-quality": ("Data quality", None),
+    "customers-data-visual": ("Customers data visual", "view_breakdown"),
 }
+PAGES = {k: label for k, (label, _) in PAGE_INFO.items()}
+
+
+def role_can_open(role, key):
+    """Whether the role's capabilities let it open the page at all (whatever the profile ticks)."""
+    from .roles import CAPABILITIES
+
+    need = PAGE_INFO[key][1]
+    return need is None or role in CAPABILITIES[need]
+
 
 # Roles an administrator can limit. Administrators always see every page, so they cannot lock themselves out.
 EDITABLE_ROLES = [r for r in LABELS if r != ADMIN]

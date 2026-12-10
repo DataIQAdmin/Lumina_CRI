@@ -7,7 +7,7 @@ from rest_framework.response import Response
 from accounts.models import RolePageAccess
 from django.contrib.auth.models import User
 
-from accounts.pages import EDITABLE_ROLES, PAGES, role_pages
+from accounts.pages import EDITABLE_ROLES, PAGE_INFO, PAGES, role_can_open, role_pages
 from accounts.roles import role_of
 from accounts.roles import LABELS
 from audit.models import AuditEvent
@@ -21,8 +21,18 @@ def _json():
     for user in User.objects.filter(is_active=True).prefetch_related("groups"):
         counts[role_of(user)] = counts.get(role_of(user), 0) + 1
     return {
-        "pages": [{"key": k, "label": v} for k, v in PAGES.items()],
-        "roles": [{"role": r, "label": LABELS[r], "pages": role_pages(r), "users": counts.get(r, 0)} for r in EDITABLE_ROLES],
+        "pages": [{"key": k, "label": label, "needs": need} for k, (label, need) in PAGE_INFO.items()],
+        "roles": [
+            {
+                "role": r,
+                "label": LABELS[r],
+                "pages": role_pages(r),
+                "users": counts.get(r, 0),
+                # Pages this role's capabilities let it open; a tick on any other page does nothing.
+                "allowed": [k for k in PAGES if role_can_open(r, k)],
+            }
+            for r in EDITABLE_ROLES
+        ],
     }
 
 

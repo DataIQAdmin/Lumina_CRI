@@ -1,7 +1,7 @@
 from django.urls import include, path
 from rest_framework.routers import DefaultRouter
 
-from . import (admin_views, connector_views, ingest_views, interaction_views, mapping_views, match_views, profiling_views,
+from . import (admin_views, connector_views, home_views, ingest_views, interaction_views, mapping_views, match_views, profiling_views,
                raw_views, rule_views, studio_views, views)
 
 router = DefaultRouter()
@@ -57,6 +57,7 @@ urlpatterns = [
     path("silver/<slug:code>/", rule_views.silver_tables),
     path("silver/<slug:code>/rows/", rule_views.silver_rows),
     path("pipeline/", rule_views.pipeline),
+    path("home/", home_views.home),
     path("interactions/open/", interaction_views.open_items),
     path("interactions/<int:pk>/close/", interaction_views.close),
     path("auth/csrf/", views.csrf),

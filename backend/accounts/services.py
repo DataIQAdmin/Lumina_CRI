@@ -20,7 +20,8 @@ from .roles import ADMIN, GROUPS, LABELS, role_of
 
 ROLE_GROUP = {role: name for name, role in GROUPS.items()}  # "steward" -> "Data steward"
 ASSIGNABLE_ROLES = list(ROLE_GROUP) + [ADMIN]
-USERNAME = re.compile(r"^[a-z0-9][a-z0-9._-]{2,39}$")
+# A plain name (priya.s) or an email address (priya.s@bank.in): 3 to 150 characters, lowercase.
+USERNAME = re.compile(r"^(?=.{3,150}$)[a-z0-9][a-z0-9._+-]*(@[a-z0-9-]+(\.[a-z0-9-]+)+)?$")
 
 
 class UserAdminError(ValueError):
@@ -94,7 +95,7 @@ def create_user(actor, username, first_name, last_name, role):
     """Returns (user, temporary_password). The person must change the password at first sign-in."""
     username = (username or "").strip().lower()
     if not USERNAME.match(username):
-        raise UserAdminError("Username: 3 to 40 characters, lowercase letters, numbers, dots, dashes or underscores.")
+        raise UserAdminError("Username: 3 to 150 characters: lowercase letters, numbers, dots, dashes or underscores, or an email address.")
     if User.objects.filter(username=username).exists():
         raise UserAdminError(f"There is already a login called {username}.")
     if role not in ASSIGNABLE_ROLES:

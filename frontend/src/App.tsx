@@ -30,7 +30,14 @@ function KeepQuery({ to }: { to: string }) {
 }
 
 function Routed() {
-  const { user, checking, logout } = useAuth()
+  const { user, checking, signingOut, logout } = useAuth()
+  if (signingOut) {
+    return (
+      <main className="splash">
+        <Loader label="Signing you out…" size={72} />
+      </main>
+    )
+  }
   if (checking) {
     return (
       <main className="splash">

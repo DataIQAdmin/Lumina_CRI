@@ -19,6 +19,7 @@ from .models import GoldenApproval, GoldenRecord, GoldenValue, PersonCorrection,
 from .settings import current
 
 LIVE = (GoldenRecord.DRAFT, GoldenRecord.APPROVED)
+AUTO = "auto-approve"  # approved_by of a golden record the auto_approve setting approved, not a person
 
 
 class ApprovalError(ValueError):
@@ -215,7 +216,39 @@ def save_all(persons=None):
     if persons is not None:
         gone = gone.filter(person__in=set(persons))
     gone.update(status=GoldenRecord.RETIRED)
+    auto_approve(settings, persons)
     return added
+
+
+def auto_approve(settings=None, persons=None):
+    """With the auto_approve setting on, approve the drafts that need nobody's look (of every person, or only of
+    these persons): no field in conflict, overall data quality at or above quality_min, no correction waiting and
+    no possible duplicate waiting for review. Recorded in the audit log as one event. Returns the people approved."""
+    from audit.models import AuditEvent
+
+    from .models import MatchPair
+
+    settings = settings or current()
+    if not settings.get("auto_approve"):
+        return []
+    drafts = GoldenRecord.objects.filter(status=GoldenRecord.DRAFT, conflicts=0)
+    if persons is not None:
+        drafts = drafts.filter(person__in=set(persons))
+    waiting = set(PersonCorrection.objects.filter(status=PersonCorrection.PENDING).values_list("person", flat=True))
+    for a, b in MatchPair.objects.filter(status=MatchPair.REVIEW).values_list("a__person", "b__person"):
+        waiting |= {a, b}
+    floor = settings["quality_min"]
+    chosen = [r for r in drafts.only("id", "person", "dq")
+              if r.person not in waiting and (r.dq or {}).get("overall") is not None and r.dq["overall"] >= floor]
+    if not chosen:
+        return []
+    now = timezone.now()
+    GoldenRecord.objects.filter(id__in=[r.id for r in chosen]).update(
+        status=GoldenRecord.APPROVED, approved_by=AUTO, approved_at=now)
+    people = sorted(r.person for r in chosen)
+    AuditEvent.objects.create(actor=None, actor_name="system", action=AuditEvent.MERGE, target="golden auto-approve",
+                              detail={"approved": len(people), "quality_min": floor, "people": people})
+    return people
 
 
 @transaction.atomic

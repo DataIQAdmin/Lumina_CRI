@@ -8,7 +8,7 @@ import { ErrorAlert } from '../components/ui'
 import { useOrganization } from '../organization'
 
 export function LoginPage() {
-  const { login, endedQuietly } = useAuth()
+  const { login, endedQuietly, signedOut } = useAuth()
   const org = useOrganization()
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
@@ -65,6 +65,12 @@ export function LoginPage() {
           <div className="notice">
             <Icon name="lock" size={16} />
             <span>You were signed out after 30 minutes without activity. Sign in again to continue.</span>
+          </div>
+        )}
+        {signedOut && !endedQuietly && !error && (
+          <div className="notice" role="status">
+            <Icon name="check" size={16} />
+            <span>You have signed out.</span>
           </div>
         )}
         {error && <ErrorAlert message={error} />}

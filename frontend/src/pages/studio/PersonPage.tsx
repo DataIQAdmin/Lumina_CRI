@@ -135,6 +135,16 @@ export function PersonPage() {
       >
         <div className="person-pages">
           {pages.map((p) => {
+            const allowed = access.data?.roles.find((r) => r.role === u.role)?.allowed ?? pages.map((x) => x.key)
+            if (!allowed.includes(p.key)) {
+              return (
+                <label key={p.key} className="person-page is-role" title={`Their profile's role cannot open ${p.label}`}>
+                  <Icon name="lock" size={14} />
+                  <span>{p.label}</span>
+                  <span className="text-xs muted">Not allowed</span>
+                </label>
+              )
+            }
             const viaRole = fromRole === null || fromRole.includes(p.key)
             return (
               <label key={p.key} className={`person-page${viaRole ? ' is-role' : ''}`}>

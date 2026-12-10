@@ -238,6 +238,39 @@ export function MatchSettings() {
             </label>
           </div>
         </section>
+
+        <section className="card">
+          <div className="hm-h">
+            <h2>
+              <Explain
+                title="Approve automatically"
+                text="Off: every golden record waits until a person approves it. On: matching approves a golden record by itself when nothing needs a look. Records approved this way show 'auto-approve' as the approver, and each run is in the audit log."
+                calc={`No identity detail in conflict, overall data quality ${s.quality_min ?? 70}% or more, no correction waiting, no possible duplicate waiting for review`}
+              >
+                Golden record approval
+              </Explain>
+            </h2>
+          </div>
+          <div className="st-rows">
+            <div className="st-row">
+              <span>Approve clean records automatically</span>
+              <Seg
+                label="Approve clean golden records automatically"
+                value={s.auto_approve ? 'on' : 'off'}
+                onChange={(v) => edit && set({ auto_approve: v === 'on' })}
+                options={[
+                  { value: 'off', label: 'Off' },
+                  { value: 'on', label: 'On' },
+                ]}
+              />
+            </div>
+            <p className="muted text-sm st-note">
+              {s.auto_approve
+                ? `Clean records are approved when matching runs. The rest wait in the review queue for a person.`
+                : 'Every golden record waits for a person to approve it.'}
+            </p>
+          </div>
+        </section>
       </div>
       {!edit && (
         <p className="muted text-sm">

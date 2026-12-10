@@ -28,6 +28,7 @@ CITIES = [("Bangalore", "Karnataka", "560001"), ("Mumbai", "Maharashtra", "40000
           ("Hyderabad", "Telangana", "500001"), ("Pune", "Maharashtra", "411001"), ("Delhi", "Delhi", "110001"),
           ("Kolkata", "West Bengal", "700001"), ("Ahmedabad", "Gujarat", "380001"), ("Jaipur", "Rajasthan", "302001"),
           ("Lucknow", "Uttar Pradesh", "226001")]
+# Per 100 core banking customers (app_collections scale=1); scale=10 gives ten times as many of each.
 SHARED = 70  # core customers who also use the app
 APP_ONLY = 27  # app users not in core banking
 DUPLICATES = 3  # people who registered in the app twice
@@ -153,10 +154,19 @@ def _new_person(bank, n):
             "email": f"{first}.{last}{rng.randint(1, 99)}@gmail.com".lower(), "city": rng.choice(CITIES)[0]}
 
 
-def app_collections(bank, people):
-    """({collection: [documents]}, answer key) for the mobile app, built from what core banking knows."""
+def app_collections(bank, people, scale=1):
+    """({collection: [documents]}, answer key) for the mobile app, built from what core banking knows.
+    scale: how many times SHARED, APP_ONLY and DUPLICATES (and the two clashes) to make, e.g. 10 for 1,000 core
+    customers. Scale 1 gives exactly the data it always gave."""
+    shared, app_only, duplicates = SHARED * scale, APP_ONLY * scale, DUPLICATES * scale
+    if shared > len(people):
+        raise ValueError(f"The app needs {shared} core customers to share, but core banking has {len(people)}.")
     users, addresses, devices, uploads, key = [], [], [], [], []
-    conflicts = {SHARED // 10: "pan", SHARED * 6 // 10: "dob"}  # two shared customers whose details clash
+    # Two shared customers in every SHARED whose details clash: a different PAN, and a date of birth a year off.
+    conflicts = {}
+    for block in range(scale):
+        conflicts[block * SHARED + SHARED // 10] = "pan"
+        conflicts[block * SHARED + SHARED * 6 // 10] = "dob"
 
     def add_user(person, n, duplicate_of=None):
         rng = random.Random(f"{bank}|app|{n}|{duplicate_of}")
@@ -191,14 +201,14 @@ def app_collections(bank, people):
                             "status": rng.choice(["Verified", "Verified", "Pending", "Rejected"]), "uploadedAt": _stamp(rng.randint(10, 400), rng)})
         return user, clash
 
-    for n, person in enumerate(people[:SHARED]):
+    for n, person in enumerate(people[:shared]):
         user, clash = add_user(person, n)
         key.append({"person": person["cif"], "core": person["cif"], "app": [user], "conflict": clash})
-    for n in range(APP_ONLY):
-        user, _ = add_user(_new_person(bank, n), SHARED + n)
+    for n in range(app_only):
+        user, _ = add_user(_new_person(bank, n), shared + n)
         key.append({"person": f"app-only-{n}", "core": None, "app": [user], "conflict": None})
-    for n in range(DUPLICATES):  # the same people again, registered a second time
-        at = (n + 1) * SHARED // (DUPLICATES + 1)
+    for n in range(duplicates):  # the same people again, registered a second time
+        at = (n + 1) * shared // (duplicates + 1)
         entry, person = key[at], people[at]
         user, _ = add_user(person, at, duplicate_of=entry["app"][0])
         entry["app"].append(user)
