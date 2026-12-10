@@ -7498,6 +7498,12 @@ td.num .count-button {
   border-top: 0;
 }
 
+/* Remove a read table: a second click confirms, Keep cancels. */
+.sx-confirm {
+  display: inline-flex;
+  gap: 6px;
+}
+
 .sx-checks label:hover {
   background: var(--surface-2);
 }

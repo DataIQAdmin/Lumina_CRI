@@ -16,6 +16,7 @@ urlpatterns = [
     path("raw/<slug:code>/", raw_views.tables),
     path("raw/<slug:code>/discover/", raw_views.discover),
     path("raw/<slug:code>/read/", raw_views.read),
+    path("raw/<slug:code>/remove/", raw_views.remove),
     path("raw/<slug:code>/rows/", raw_views.rows),
     path("raw/<slug:code>/proof/", raw_views.proof),
     path("raw/<slug:code>/values/", raw_views.unique_values),

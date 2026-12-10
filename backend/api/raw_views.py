@@ -110,6 +110,26 @@ def read(request, code):
     return Response(_table_json(table))
 
 
+@api_view(["POST"])
+@permission_classes([HasRole, requires("manage_sources")])
+def remove(request, code):
+    """POST /api/raw/<code>/remove/  {table}  Forget one read table: its rows, column rules and field mapping.
+    The source system is not touched; the table is still listed and can be read again later."""
+    source, error = _source(code)
+    if error:
+        return error
+    name = str(request.data.get("table") or "").strip()
+    table, error = _table(source, name)
+    if error:
+        return error
+    rows = table.rows
+    rules = source.column_rules.filter(table=name).delete()[0]
+    fields = source.field_maps.filter(table=name).delete()[0]
+    table.delete()
+    record(request, AuditEvent.UPDATE_SOURCE, target=f"source {source.code}", removed_table=name, rows=rows)
+    return Response({"table": name, "rows": rows, "rules": rules, "fields": fields})
+
+
 def _table(source, name):
     table = RawTable.objects.filter(source=source, name=name or "").first()
     if table is None:

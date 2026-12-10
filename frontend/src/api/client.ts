@@ -260,6 +260,8 @@ export const api = {
   rawTables: (code: string) => get<{ code: string; name: string; tables: RawTable[] }>(`/raw/${code}/`),
   rawDiscover: (code: string) => post<{ tables: string[]; dropped: number }>(`/raw/${code}/discover/`),
   rawRead: (code: string, table: string) => post<RawTable>(`/raw/${code}/read/`, { table }),
+  rawRemove: (code: string, table: string) =>
+    post<{ table: string; rows: number; rules: number; fields: number }>(`/raw/${code}/remove/`, { table }),
   rawProof: (code: string, table: string, column: string, label: string, page: number, value?: string) =>
     get<CountProof>(
       `/raw/${code}/proof/?${new URLSearchParams({ table, column, label, page: String(page), ...(value === undefined ? {} : { value }) })}`,
