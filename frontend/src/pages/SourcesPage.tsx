@@ -9,6 +9,7 @@ import { ConnectorLogo } from '../components/ConnectorLogo'
 import { Dialog } from '../components/Dialog'
 import { Icon } from '../components/Icon'
 import { Loader } from '../components/Loader'
+import { useToast } from '../components/Toasts'
 import { formatRelative } from '../format'
 import { profileJob } from '../profileJob'
 
@@ -111,17 +112,21 @@ export function SourcesPage() {
           <span>Click a source to see its tables</span>
         </div>
       </section>
-      {open && <SourceDialog source={open} canRead={raw.data?.can_read ?? false} onClose={() => setOpen(null)} />}
+      {open && <SourceDialog source={open} canRead={raw.data?.can_read ?? false} onClose={() => setOpen(null)} onRemoved={raw.reload} />}
     </>
   )
 }
 
-function SourceDialog({ source, canRead, onClose }: { source: Source; canRead: boolean; onClose: () => void }) {
+function SourceDialog({ source, canRead, onClose, onRemoved }: { source: Source; canRead: boolean; onClose: () => void; onRemoved: () => void }) {
   const [names, setNames] = useState<string[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [done, setDone] = useState<RawTable[]>([])
   const [ticked, setTicked] = useState<Set<string>>(new Set())
   const canSetUp = useCan('manage_connectors')
+  const toast = useToast()
+  // The table whose removal waits for a second click, and the one being removed now.
+  const [asking, setAsking] = useState<string | null>(null)
+  const [removing, setRemoving] = useState<string | null>(null)
 
   useEffect(() => {
     api.rawTables(source.code).then((t) => setDone(t.tables), () => undefined)
@@ -138,6 +143,26 @@ function SourceDialog({ source, canRead, onClose }: { source: Source; canRead: b
       else next.add(t)
       return next
     })
+  // Forget a read table in Lumina: its rows, rules and field mapping. The source system is not changed.
+  const remove = (name: string) => {
+    setRemoving(name)
+    api.rawRemove(source.code, name).then(
+      () => {
+        setDone((old) => old.filter((t) => t.name !== name))
+        setTicked((old) => {
+          const next = new Set(old)
+          next.delete(name)
+          return next
+        })
+        toast('success', `${name} removed from Lumina. The source is unchanged; you can check it again later.`)
+        onRemoved()
+      },
+      (e: Error) => toast('error', e.message),
+    ).finally(() => {
+      setRemoving(null)
+      setAsking(null)
+    })
+  }
   const check = () => {
     profileJob.start(source.code, source.name, tables.filter((t) => ticked.has(t)))
     onClose()
@@ -210,6 +235,29 @@ function SourceDialog({ source, canRead, onClose }: { source: Source; canRead: b
                 <small>{d ? `${n(d.rows)} rows · checked ${formatRelative(d.read_at)}` : 'Not checked yet'}</small>
               </span>
               {d && <span className={`lx-pill is-${d.to_check ? 'warn' : 'ok'}`}>{d.to_check ? `${d.to_check} to fix` : 'All fine'}</span>}
+              {d && canRead && (asking === t ? (
+                <span className="sx-confirm">
+                  <button type="button" className="btn btn-sm btn-danger" disabled={removing === t} onClick={() => remove(t)}>
+                    {removing === t ? 'Removing…' : 'Remove'}
+                  </button>
+                  <button type="button" className="btn btn-sm" disabled={removing === t} onClick={() => setAsking(null)}>
+                    Keep
+                  </button>
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  className="btn btn-sm btn-ghost"
+                  title="Remove this table's rows, rules and field mapping from Lumina"
+                  aria-label={`Remove ${t}`}
+                  onClick={(e) => {
+                    e.preventDefault()
+                    setAsking(t)
+                  }}
+                >
+                  <Icon name="x" size={14} />
+                </button>
+              ))}
             </label>
           )
         })}

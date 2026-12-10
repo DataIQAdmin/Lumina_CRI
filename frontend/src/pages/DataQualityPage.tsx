@@ -233,6 +233,33 @@ function ConnectorWorkspace({ source, stage, canManage, onSelectTables, onOpenTa
   // Ready-made rules exist only for the Axis demo systems; other connectors show no button.
   const recommended = useApi(() => (canManage && stage === 'rules' ? api.ruleRecommended(source.code) : Promise.resolve(null)), [source.code, stage, canManage])
   const [applying, setApplying] = useState(false)
+  const [suggesting, setSuggesting] = useState(false)
+  // Every table's suggested rules at once, with the same defaults as one table's list: columns with no rule yet
+  // whose values the regex can be tried on. Columns that already have a rule are left alone.
+  const applySuggested = async () => {
+    setSuggesting(true)
+    setApplyNote(null)
+    try {
+      const found = await Promise.all(allTables.map((table) => api.ruleSuggested(source.code, table)))
+      const work = found
+        .map((f) => ({ table: f.table, rules: f.suggestions.filter((r) => !r.current && r.filled > 0).map((r) => ({ column: r.column, pattern: r.pattern })) }))
+        .filter((w) => w.rules.length > 0)
+      const total = work.reduce((sum, w) => sum + w.rules.length, 0)
+      if (!total) {
+        setApplyNote({ ok: true, text: 'No new suggested rules. Map fields first, or every mapped column already has a rule.' })
+        return
+      }
+      if (!window.confirm(`Apply ${n(total)} suggested rules to ${n(work.length)} tables? Rows that do not match are held back from the silver layer. Columns that already have a rule keep it.`)) return
+      let applied = 0
+      for (const w of work) applied += (await api.ruleApplyMany(source.code, w.table, w.rules)).results.length
+      setApplyNote({ ok: true, text: `Applied ${n(applied)} suggested rules to ${n(work.length)} tables.` })
+      silver.reload()
+    } catch (e) {
+      setApplyNote({ ok: false, text: (e as Error).message })
+    } finally {
+      setSuggesting(false)
+    }
+  }
   const [applyNote, setApplyNote] = useState<{ ok: boolean; text: string } | null>(null)
   const ready = recommended.data
   const applyRecommended = async () => {
@@ -278,6 +305,11 @@ function ConnectorWorkspace({ source, stage, canManage, onSelectTables, onOpenTa
                 >
                   <Icon name="sliders" size={15} />{' '}
                   {applying ? 'Applying…' : ready.already === ready.total ? 'Recommended rules applied' : `Apply recommended rules (${n(ready.total - ready.already)})`}
+                </button>
+              )}
+              {stage === 'rules' && canManage && allTables.length > 0 && (
+                <button type="button" className="btn" disabled={suggesting || applying} onClick={applySuggested}>
+                  <Icon name="check" size={15} /> {suggesting ? 'Applying…' : 'Apply suggested rules to all tables'}
                 </button>
               )}
               <button type="button" className="btn btn-primary" disabled={!canManage} onClick={onSelectTables}>{action} <Icon name="chevron-right" size={15} /></button>

@@ -135,3 +135,30 @@ def test_roles(admin, connector):
                       format="json").status_code == 403
     steward = client("raw.steward", group="Data steward")
     assert steward.get(f"/api/raw/{code}/rows/", {"table": f"{schema}.customer_address"}).status_code == 200
+
+
+def test_a_read_table_can_be_removed_with_its_rules_and_mapping(admin, connector):
+    from ingestion.models import ColumnRule, FieldMap
+
+    code, schema, _ = connector
+    name = f"{schema}.customer_master"
+    assert admin.post(f"/api/raw/{code}/read/", {"table": name}, format="json").status_code == 200
+    table = RawTable.objects.get(source__code=code, name=name)
+    ColumnRule.objects.create(source=table.source, table=name, column="PAN", pattern=r"^[A-Z]{5}\d{4}[A-Z]$")
+    FieldMap.objects.create(source=table.source, table=name, field="pan", column="PAN")
+
+    out = admin.post(f"/api/raw/{code}/remove/", {"table": name}, format="json")
+    assert out.status_code == 200, out.json()
+    assert out.json() == {"table": name, "rows": 3, "rules": 1, "fields": 1}
+    assert not RawTable.objects.filter(source__code=code, name=name).exists()
+    assert not RawRow.objects.filter(table_id=table.id).exists()
+    assert not ColumnRule.objects.filter(table=name).exists() and not FieldMap.objects.filter(table=name).exists()
+    # Still listed by the system, so it can be read again; removing twice says it is not read.
+    assert name in admin.post(f"/api/raw/{code}/discover/").json()["tables"]
+    assert admin.post(f"/api/raw/{code}/remove/", {"table": name}, format="json").status_code == 404
+
+
+def test_only_stewards_and_admins_remove_tables(db, connector):
+    code, schema, _ = connector
+    viewer = client("raw.viewer")
+    assert viewer.post(f"/api/raw/{code}/remove/", {"table": f"{schema}.customer_master"}, format="json").status_code == 403
