@@ -19,6 +19,44 @@ def doomed(sources, keys=None):
     return profiles, people - elsewhere
 
 
+def raw_keys(source, names):
+    """Customer IDs in these raw tables of a source, read as matching reads them: the column mapped to
+    customer_id, cleaned the same way, so they equal the keys of the profiles those tables build."""
+    from ingestion.models import FieldMap, RawTable
+    from ingestion.rules import rows_of
+
+    from . import normalize
+
+    names = set(names)
+    id_columns = dict(FieldMap.objects.filter(source=source, table__in=names, field="customer_id")
+                      .values_list("table", "column"))
+    keys = set()
+    for table in RawTable.objects.filter(source=source, name__in=id_columns):
+        column = id_columns[table.name]
+        if column not in (table.columns or []):
+            continue
+        i = table.columns.index(column)
+        keys.update(k for k in (normalize.text(plain[i]) for _, plain, _ in rows_of(table)) if k)
+    return keys
+
+
+def leaving_keys(source, names):
+    """Customer IDs only these raw tables hold: in them, and in no other raw table of the source."""
+    from ingestion.models import RawTable
+
+    names = set(names)
+    others = set(RawTable.objects.filter(source=source).exclude(name__in=names).values_list("name", flat=True))
+    return raw_keys(source, names) - raw_keys(source, others)
+
+
+def drop_raw_tables(source, names):
+    """Delete these raw tables and their field mapping, so later syncs and matching runs do not read them again."""
+    from ingestion.models import FieldMap, RawTable
+
+    RawTable.objects.filter(source=source, name__in=names).delete()
+    FieldMap.objects.filter(source=source, table__in=names).delete()
+
+
 def counts(people):
     from interactions.models import Interaction
 

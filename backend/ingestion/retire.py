@@ -36,11 +36,13 @@ def plan(sources=None):
     from products.models import Holding
 
     sources = list(demo_sources() if sources is None else sources)
-    _, people = doomed(sources)
+    profiles, people = doomed(sources)
     found = counts(people)
     return RetireResult(
         sources=len(sources),
-        records=SourceRecord.objects.filter(source__in=sources).count(),
+        # Customers as each source knows them. Profiles are built from the raw tables, which every connector
+        # fills; SourceRecord is only written by the older sync path, so it reads 0 for most connectors.
+        records=max(profiles.count(), SourceRecord.objects.filter(source__in=sources).count()),
         products=Holding.objects.filter(source__in=sources).count(),
         customers_removed=len(people),
         corrections_removed=found["corrections"],
