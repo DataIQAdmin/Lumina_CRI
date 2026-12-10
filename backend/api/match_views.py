@@ -11,7 +11,7 @@ from rest_framework.response import Response
 from accounts.roles import can
 from audit.models import AuditEvent
 from audit.services import record
-from matching import service
+from matching import jobs, service
 from matching import golden_store
 from matching.settings import SettingsError, current, clean as clean_settings, GOLDEN_FIELDS, GOLDEN_LABELS, RULES
 from matching.models import GoldenRecord, GoldenValue, MatchPair, MatchRun, PersonCorrection, Profile
@@ -57,13 +57,42 @@ def summary(request):
                      "can_run": can(request.user, "manage_sources"), "can_decide": can(request.user, "decide_matches")})
 
 
+def _audit_when_done(request, action, target, **extra):
+    """An after() for jobs.start: the audit event, written when matching is done (the request is long gone)."""
+    from accounts.roles import role_of
+    from audit.services import _client_ip
+
+    user, ip = request.user, _client_ip(request)
+
+    def after(summary):
+        detail = {**{k: v for k, v in summary.items() if k != "per_source"}, **extra}
+        AuditEvent.objects.create(actor=user, actor_name=user.get_username(), role=role_of(user) or "",
+                                  action=action, target=target, detail=detail, ip=ip)
+    return after
+
+
+def _job_response(job, started, **extra):
+    """The job, and what matching found once it is done (at once when matching does not run in the background)."""
+    body = {**(job.summary if job.status == job.DONE else {}), **extra, "job": jobs.as_json(job), "started": started}
+    return Response(body, status=status.HTTP_200_OK if job.status != job.RUNNING else status.HTTP_202_ACCEPTED)
+
+
 @api_view(["POST"])
 @permission_classes([HasRole, requires("manage_sources")])
 def run(request):
-    """POST /api/match/run/  Rebuild profiles from every source's clean rows and match them again."""
-    result = service.run(request.user.username)
-    record(request, AuditEvent.SYNC_SOURCE, target="matching", **{k: v for k, v in result.items() if k != "per_source"})
-    return Response(result)
+    """POST /api/match/run/  Rebuild profiles from every source's clean rows and match them again, in the
+    background (matching/jobs.py): 202 with the job while it runs; GET /api/match/job/ says when it is done.
+    Already running: the running job, started false."""
+    job, started = jobs.start(request.user.username, "run",
+                              after=_audit_when_done(request, AuditEvent.SYNC_SOURCE, "matching"))
+    return _job_response(job, started)
+
+
+@api_view(["GET"])
+@permission_classes([HasRole])
+def job(request):
+    """GET /api/match/job/  The newest matching job: running, done (with what matching found) or failed."""
+    return Response({"job": jobs.as_json(jobs.running() or jobs.latest())})
 
 
 @api_view(["GET"])
@@ -315,8 +344,11 @@ def settings_view(request):
             return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
         MatchSettings.objects.update_or_create(pk=1, defaults={"values": values, "updated_by": request.user.username})
         record(request, AuditEvent.SETTINGS_CHANGED, target="matching settings", **values)
-        summary = service.run(request.user.username)
-        return Response({"settings": values, "summary": summary})
+        # Matching runs again in the background so every score and golden record follows the new settings. If a
+        # run is already going, it read the old settings: the screen offers to run again once it is done.
+        job, started = jobs.start(request.user.username, "settings")
+        return Response({"settings": values, "summary": job.summary if job.status == job.DONE else None,
+                         "job": jobs.as_json(job), "started": started})
     saved = MatchSettings.objects.filter(pk=1).first()
     settings = current()
     order = settings["source_order"]

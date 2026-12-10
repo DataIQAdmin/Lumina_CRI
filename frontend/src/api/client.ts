@@ -7,6 +7,7 @@ import type {
   PeoplePage,
   PersonDetail,
   MatchPairRow,
+  MatchJob,
   MatchSummary,
   RuleExamples,
   SourceMapping,
@@ -333,9 +334,13 @@ export const api = {
     post<{ moved_to: string; stays: string; links: number }>(`/people/${encodeURIComponent(id)}/keep-apart/`, { record }),
   matchSettings: () => get<MatchSettingsInfo>('/settings/matching/'),
   saveMatchSettings: (values: MatchSettingsValues) =>
-    put<{ settings: MatchSettingsValues; summary: MatchSummary['summary'] }>('/settings/matching/', values),
+    put<{ settings: MatchSettingsValues; summary: MatchSummary['summary'] | null; job: MatchJob; started: boolean }>(
+      '/settings/matching/',
+      values,
+    ),
   match: () => get<MatchSummary>('/match/'),
-  matchRun: () => post<MatchSummary['summary']>('/match/run/'),
+  matchRun: () => post<Partial<MatchSummary['summary']> & { job: MatchJob; started: boolean }>('/match/run/'),
+  matchJob: () => get<{ job: MatchJob | null }>('/match/job/'),
   matchPairs: (show: string, q: string, page: number) =>
     get<{ count: number; page: number; page_size: number; results: MatchPairRow[] }>(
       `/match/pairs/?${new URLSearchParams({ show, q, page: String(page) })}`,
