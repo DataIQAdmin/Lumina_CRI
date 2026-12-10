@@ -32,6 +32,10 @@ SECRET_KEY = os.environ['DJANGO_SECRET_KEY']
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = os.getenv('DJANGO_DEBUG', 'false').lower() == 'true'
 
+# Sign-in lockout (accounts/lockout.py). On unless LOGIN_LOCKOUT=off, which is meant for a developer's own machine
+# only: never set it on the live server.
+LOGIN_LOCKOUT = os.getenv('LOGIN_LOCKOUT', 'on').lower() != 'off'
+
 ALLOWED_HOSTS = os.getenv('DJANGO_ALLOWED_HOSTS', 'localhost,127.0.0.1').split(',')
 # Render sets this to the service's own hostname (e.g. lumina-cri-api.onrender.com).
 if os.getenv('RENDER_EXTERNAL_HOSTNAME'):

@@ -56,8 +56,8 @@ export interface User {
 }
 
 export interface PageAccess {
-  pages: { key: string; label: string }[]
-  roles: { role: RoleCode; label: string; pages: string[] | null; users: number }[]
+  pages: { key: string; label: string; needs: string | null }[]
+  roles: { role: RoleCode; label: string; pages: string[] | null; users: number; allowed: string[] }[]
 }
 
 export type RoleCode = 'relationship_manager' | 'agent' | 'steward' | 'compliance' | 'admin'
@@ -581,6 +581,25 @@ export interface RawTable {
   mapped?: number // standard fields mapped on this table
 }
 
+// GET /api/home/: golden record counts and the three places customers are held back. Counts only.
+export interface HomeSummary {
+  customers: number
+  golden: number
+  approved: number
+  quality: number | null
+  quality_min: number
+  funnel: { key: string; label: string; count: number }[]
+  held: {
+    rules: { rows: number; fields: { field: string; label: string; count: number }[] }
+    matching: { review: number; conflict: number; customers: number }
+    approval: { draft: number; changed: number; conflict: number; quality: number; corrections: number }
+  }
+  pairs: { matched: number; review: number; rejected: number }
+  bands: { band: string; count: number }[]
+  sources: { sources: number; count: number }[]
+  months: { month: string; approved: number; open: number }[]
+}
+
 export interface Pipeline {
   connectors: number
   tables: number
@@ -902,6 +921,7 @@ export interface MatchSettingsValues {
   field_rules: Record<string, 'order' | 'recent'>
   field_source?: Record<string, string> // field: source code whose value wins for it, before the rule
   quality_min?: number // a golden record goes to the review queue when a quality dimension scores below this
+  auto_approve?: boolean // approve golden records that need nobody's look; off by default
 }
 
 export interface PersonCorrection {

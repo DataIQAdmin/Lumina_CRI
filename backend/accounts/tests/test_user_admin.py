@@ -111,6 +111,17 @@ def test_duplicate_or_bad_username_refused(admin_client):
     staff("taken")
     assert admin_client.post("/api/users/", {"username": "taken", "role": "agent"}).status_code == 400
     assert admin_client.post("/api/users/", {"username": "a b", "role": "agent"}).status_code == 400
+    for bad in ("x@", "@bank.in", "a@b@c.in", "priya@bank", "p" * 151):
+        assert admin_client.post("/api/users/", {"username": bad, "role": "agent"}).status_code == 400, bad
+
+
+def test_an_email_address_can_be_the_username(admin_client):
+    made = admin_client.post("/api/users/", {"username": "Tejasvi.A@DataIQ-Tech.com", "role": "agent"})
+    assert made.status_code == 201, made.json()
+    assert made.json()["username"] == "tejasvi.a@dataiq-tech.com"
+    login = APIClient().post("/api/auth/login/", {"username": "tejasvi.a@dataiq-tech.com",
+                                                   "password": made.json()["temporary_password"]})
+    assert login.status_code == 200, login.json()
     assert admin_client.post("/api/users/", {"username": "fine.name", "role": "boss"}).status_code == 400
 
 

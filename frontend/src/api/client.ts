@@ -32,6 +32,7 @@ import type {
   ProfilingSummary,
   ProfiledRecords,
   CountProof,
+  HomeSummary,
   Pipeline,
   RawSources,
   RawTable,
@@ -346,6 +347,7 @@ export const api = {
       `/silver/${code}/rows/?${new URLSearchParams({ table, show, page: String(page), ...(failed ? { failed } : {}) })}`,
     ),
   pipeline: () => get<Pipeline>('/pipeline/'),
+  home: () => get<HomeSummary>('/home/'),
   connectorFiles: (code: string) => get<UploadedFile[]>(`/connectors/${code}/files/`),
   setFileStatus: (code: string, ids: number[], status: UploadedFile['status']) =>
     post<{ changed: number; files: UploadedFile[] }>(`/connectors/${code}/files/status/`, { ids, status }),

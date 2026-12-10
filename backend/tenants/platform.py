@@ -109,7 +109,7 @@ def create_organization(code, name, brand_color, admin_username, admin_first_nam
     brand_color = _clean_colour(brand_color)
     admin_username = (admin_username or "").strip().lower()
     if not USERNAME.match(admin_username):
-        raise PlatformError("Admin username: 3 to 40 lowercase letters, numbers, dots, dashes or underscores.")
+        raise PlatformError("Admin username: 3 to 150 characters: lowercase letters, numbers, dots, dashes or underscores, or an email address.")
 
     # Creating the tenant creates its PostgreSQL schema and runs every migration in it (a few seconds).
     tenant = Tenant.objects.create(schema_name=code, name=name, brand_color=brand_color)

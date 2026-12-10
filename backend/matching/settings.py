@@ -24,6 +24,10 @@ DEFAULTS = {
     "source_order": [],  # source codes, first comes first; sources not listed follow by trust
     # A golden record goes to the steward review queue when any data quality dimension scores below this.
     "quality_min": 70,
+    # Approve golden records without a person when nothing needs a look: no conflicting identity detail, data
+    # quality at or above quality_min, no correction waiting and no possible duplicate waiting for review.
+    # Off: every golden record waits for a person (matching/golden_store.py, auto_approve).
+    "auto_approve": False,
     "field_rules": {"name": "order", "dob": "order", "gender": "order", "pan": "order", "aadhaar": "order",
                     "mobile": "recent", "email": "recent", "address": "recent", "father_name": "order",
                     "ckyc": "order", "perm_address": "recent", "country": "recent", "residency": "recent",
@@ -90,6 +94,10 @@ def clean(data):
     out["source_order"] = order
     if "quality_min" in data:  # a screen saved before the review queue existed keeps the default
         out["quality_min"] = _whole(data.get("quality_min"), "The lowest data quality score", 1, 100)
+    if "auto_approve" in data:  # a screen saved before this setting existed keeps it off
+        if not isinstance(data["auto_approve"], bool):
+            raise SettingsError("Say whether clean golden records are approved automatically: true or false.")
+        out["auto_approve"] = data["auto_approve"]
     rules = data.get("field_rules") or {}
     for field in GOLDEN_FIELDS:
         if field not in rules:  # a screen saved before this field existed: keep its default
