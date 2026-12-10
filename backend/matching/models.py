@@ -207,3 +207,22 @@ class PersonCorrection(models.Model):
 
     def __str__(self):
         return f"{self.person} {self.field} ({self.status})"
+
+
+class MatchJob(models.Model):
+    """One matching run started from a screen (matching/jobs.py). Matching takes minutes on a large bank, longer
+    than a web request may wait, so it runs in the background and the screen asks how it is going."""
+
+    RUNNING, DONE, FAILED = "running", "done", "failed"
+    STATUS_CHOICES = [(RUNNING, "Running"), (DONE, "Done"), (FAILED, "Failed")]
+
+    status = models.CharField(max_length=10, choices=STATUS_CHOICES, default=RUNNING, db_index=True)
+    reason = models.CharField(max_length=20)  # "run" (Run matching) or "settings" (settings saved)
+    started_by = models.CharField(max_length=150, blank=True)
+    started_at = models.DateTimeField(auto_now_add=True)
+    finished_at = models.DateTimeField(null=True, blank=True)
+    summary = models.JSONField(default=dict, blank=True)  # what matching found, as service.run returns it
+    error = models.TextField(blank=True)  # a short message for the screen when it failed
+
+    class Meta:
+        ordering = ["-started_at"]

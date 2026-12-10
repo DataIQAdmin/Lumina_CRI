@@ -755,6 +755,18 @@ export interface RuleExamples {
 }
 
 // Matching (backend matching/): profiles of one customer per source, pairs that may be the same person.
+// GET /api/match/job/: a matching run in the background (backend matching/jobs.py).
+export interface MatchJob {
+  id: number
+  status: 'running' | 'done' | 'failed'
+  reason: 'run' | 'settings'
+  started_by: string
+  started_at: string
+  finished_at: string | null
+  summary: Partial<MatchSummary['summary']>
+  error: string
+}
+
 export interface MatchSummary {
   summary: {
     profiles: number

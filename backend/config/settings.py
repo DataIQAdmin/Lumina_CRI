@@ -36,6 +36,10 @@ DEBUG = os.getenv('DJANGO_DEBUG', 'false').lower() == 'true'
 # only: never set it on the live server.
 LOGIN_LOCKOUT = os.getenv('LOGIN_LOCKOUT', 'on').lower() != 'off'
 
+# Matching runs in a background thread (matching/jobs.py): a run takes minutes, longer than a request may wait.
+# The tests set it False so the run happens inside their database transaction.
+MATCH_IN_BACKGROUND = True
+
 ALLOWED_HOSTS = os.getenv('DJANGO_ALLOWED_HOSTS', 'localhost,127.0.0.1').split(',')
 # Render sets this to the service's own hostname (e.g. lumina-cri-api.onrender.com).
 if os.getenv('RENDER_EXTERNAL_HOSTNAME'):

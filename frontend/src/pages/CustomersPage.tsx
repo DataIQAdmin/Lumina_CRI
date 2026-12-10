@@ -1,7 +1,8 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 
 import { api } from '../api/client'
+import { matchingDone, waitForMatching } from '../api/matchJob'
 import type { MatchPairRow, MatchPoint } from '../api/types'
 import { useApi } from '../api/useApi'
 import { useCan } from '../auth/AuthContext'
@@ -46,6 +47,36 @@ export function CustomersPage() {
   const [running, setRunning] = useState(false)
   const [version, setVersion] = useState(0)
   const pairs = useApi(() => (canSee ? api.matchPairs(show, q.trim(), page) : Promise.resolve(null)), [canSee, show, q, page, version])
+  const alive = useRef(true)
+  // Matching runs in the background: wait for it, then say how it went and show the new results.
+  const follow = async () => {
+    setRunning(true)
+    try {
+      const job = await waitForMatching(() => alive.current)
+      if (!alive.current) return
+      const done = matchingDone(job)
+      toast(done.tone, done.text)
+      info.reload()
+      setVersion((v) => v + 1)
+    } catch (e) {
+      if (alive.current) toast('error', (e as Error).message)
+    } finally {
+      if (alive.current) setRunning(false)
+    }
+  }
+  // A run started earlier (here, on Settings or by someone else) may still be going.
+  useEffect(() => {
+    alive.current = true
+    if (canSee) {
+      api.matchJob().then(({ job }) => {
+        if (alive.current && job?.status === 'running') follow()
+      }, () => undefined)
+    }
+    return () => {
+      alive.current = false
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [canSee])
 
   if (!canSee) {
     return (
@@ -71,13 +102,14 @@ export function CustomersPage() {
     setRunning(true)
     try {
       const got = await api.matchRun()
-      toast('success', `Matching done: ${n(got.profiles)} profiles, ${n(got.people)} people, ${n(got.review + got.conflicts)} to review.`)
+      if (!got.started) toast('success', 'Matching is already running. The results show here when it is done.')
+      if (got.job.status === 'running') return follow()
+      toast(matchingDone(got.job).tone, matchingDone(got.job).text)
       refresh()
     } catch (e) {
       toast('error', (e as Error).message)
-    } finally {
-      setRunning(false)
     }
+    setRunning(false)
   }
   const pages = pairs.data ? Math.max(1, Math.ceil(pairs.data.count / pairs.data.page_size)) : 1
   const sources = Object.entries(s.per_source)
@@ -90,7 +122,7 @@ export function CustomersPage() {
         actions={
           d.can_run && (
             <button type="button" className="btn btn-primary" disabled={running} onClick={run}>
-              <Icon name="refresh" size={15} /> {running ? 'Matching…' : s.profiles ? 'Run matching again' : 'Run matching'}
+              <Icon name="refresh" size={15} /> {running ? 'Matching is running…' : s.profiles ? 'Run matching again' : 'Run matching'}
             </button>
           )
         }

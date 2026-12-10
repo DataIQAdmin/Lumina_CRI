@@ -1,6 +1,7 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 import { api } from '../../api/client'
+import { matchingDone, waitForMatching } from '../../api/matchJob'
 import type { MatchSettingsValues } from '../../api/types'
 import { useApi } from '../../api/useApi'
 import { formatRelative } from '../../format'
@@ -27,6 +28,31 @@ export function MatchSettings() {
   const [draft, setDraft] = useState<MatchSettingsValues | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [matching, setMatching] = useState(false) // matching runs in the background after a save
+  const alive = useRef(true)
+  const follow = async () => {
+    setMatching(true)
+    try {
+      const job = await waitForMatching(() => alive.current)
+      if (!alive.current) return
+      const done = matchingDone(job)
+      toast(done.tone, done.tone === 'success' ? done.text.replace('Matching done', 'Settings applied') : done.text)
+    } catch (e) {
+      if (alive.current) toast('error', (e as Error).message)
+    } finally {
+      if (alive.current) setMatching(false)
+    }
+  }
+  useEffect(() => {
+    alive.current = true
+    api.matchJob().then(({ job }) => {
+      if (alive.current && job?.status === 'running') follow()
+    }, () => undefined)
+    return () => {
+      alive.current = false
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   if (data.error) return <ErrorAlert message={data.error} />
   if (!data.data) return <Loader kind="scan" label="Loading settings" />
@@ -55,9 +81,14 @@ export function MatchSettings() {
     setError(null)
     try {
       const done = await api.saveMatchSettings(s)
-      toast('success', `Settings saved and matching run again: ${n(done.summary.people)} people, ${n(done.summary.review + done.summary.conflicts)} to review.`)
       setDraft(null)
       data.reload()
+      if (done.job.status === 'running') {
+        toast('success', done.started ? 'Settings saved. Matching runs in the background; you can leave this page.' : 'Settings saved. Matching was already running with the old settings: run it again on Customers once it is done.')
+        follow()
+      } else if (done.summary) {
+        toast('success', `Settings saved and matching run again: ${n(done.summary.people)} people, ${n(done.summary.review + done.summary.conflicts)} to review.`)
+      }
     } catch (e) {
       setError((e as Error).message)
     } finally {
@@ -85,8 +116,8 @@ export function MatchSettings() {
                   Undo changes
                 </button>
               )}
-              <button type="button" className="btn btn-primary" disabled={!dirty || busy || weightSum !== 100} onClick={save}>
-                {busy ? 'Saving and matching…' : 'Save and run matching'}
+              <button type="button" className="btn btn-primary" disabled={!dirty || busy || matching || weightSum !== 100} onClick={save}>
+                {busy ? 'Saving…' : matching ? 'Matching is running…' : 'Save and run matching'}
               </button>
             </div>
           )}

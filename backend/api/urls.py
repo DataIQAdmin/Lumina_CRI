@@ -39,6 +39,7 @@ urlpatterns = [
     path("people/<str:person>/keep-apart/", match_views.keep_apart),
     path("match/", match_views.summary),
     path("match/run/", match_views.run),
+    path("match/job/", match_views.job),
     path("match/pairs/", match_views.pairs),
     path("match/pairs/<int:pk>/", match_views.pair),
     path("match/pairs/<int:pk>/decide/", match_views.decide),

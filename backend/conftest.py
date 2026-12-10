@@ -80,3 +80,9 @@ def fresh_rate_limits():
 def _lockout_on(settings):
     """Tests always check the sign-in lockout, even when a developer's .env has LOGIN_LOCKOUT=off."""
     settings.LOGIN_LOCKOUT = True
+
+
+@pytest.fixture(autouse=True)
+def _matching_in_the_foreground(settings):
+    """Matching runs before the request returns, so the test's database transaction sees it (matching/jobs.py)."""
+    settings.MATCH_IN_BACKGROUND = False
