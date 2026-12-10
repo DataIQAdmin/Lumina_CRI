@@ -5,16 +5,16 @@ import { FieldMappingPage } from '../FieldMappingPage'
 import { RegexLibraryPage } from '../RegexLibraryPage'
 import { SourcesPage } from '../SourcesPage'
 
-// Studio > Data: the data pipeline, in order: sources, profiling, rules, silver, field mapping, plus the regex library.
+// Studio > Data: the data pipeline, in order: sources, field mapping, profiling, rules, silver, plus the regex library.
 export function DataSection() {
   return (
     <div className="studio-section">
       <nav className="studio-subnav" aria-label="Data">
         <NavLink to="/studio/data/sources" className="studio-subtab">Sources</NavLink>
+        <NavLink to="/studio/data/field-mapping" className="studio-subtab">Field mapping</NavLink>
         <NavLink to="/studio/data/profiling" className="studio-subtab">Data profiling</NavLink>
         <NavLink to="/studio/data/rules" className="studio-subtab">Rules</NavLink>
         <NavLink to="/studio/data/silver" className="studio-subtab">Silver layer</NavLink>
-        <NavLink to="/studio/data/field-mapping" className="studio-subtab">Field mapping</NavLink>
         <NavLink to="/studio/data/regex" className="studio-subtab">Regex library</NavLink>
       </nav>
       <Routes>
