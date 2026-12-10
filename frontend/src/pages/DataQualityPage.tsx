@@ -215,6 +215,15 @@ function ConnectorWorkspace({ source, stage, canManage, onSelectTables, onOpenTa
   const silver = useApi(() => (canManage && stage !== 'profiling' ? api.silverTables(source.code) : Promise.resolve(null)), [source.code, stage, canManage])
   const tables = raw.data?.tables ?? []
   const layer = new Map((silver.data?.tables ?? []).map((table) => [table.name, table]))
+  // Rules are suggested from field mapping, so the Rules page says which tables are mapped.
+  const mapping = useApi(() => (stage === 'rules' ? api.fieldMap(source.code) : Promise.resolve(null)), [source.code, stage])
+  const mapTarget = `/studio/data/field-mapping?source=${encodeURIComponent(source.code)}`
+  const mapped = (name: string) => {
+    const m = mapping.data?.mapped
+    if (!m) return null
+    const fields = Object.values(m.fields).filter((place) => place?.table === name).length
+    return { id: !!m.links[name]?.customer_id, fields }
+  }
   const stageName = stage === 'profiling' ? 'Profiled tables' : stage === 'rules' ? 'Rules by table' : 'Silver layer tables'
   const action = stage === 'profiling' ? 'Profile new tables' : 'Apply rules'
   const hasRules = [...layer.values()].some((table) => table.rules > 0)
@@ -295,7 +304,7 @@ function ConnectorWorkspace({ source, stage, canManage, onSelectTables, onOpenTa
                 <div className="dq-workspace-table-title"><h2>{stageName}</h2><span className="muted text-sm">{n(tables.length)} profiled tables</span></div>
                 <div className="table-wrap">
                   <table className="sx-table dq-connector-table">
-                    <thead><tr><th>Table</th><th>Rows</th><th>{stage === 'profiling' ? 'Profile status' : stage === 'rules' ? 'Rules applied' : 'Silver output'}</th><th className="num">{stage === 'profiling' ? 'Filled' : stage === 'rules' ? 'Rules' : 'Held back'}</th><th /></tr></thead>
+                    <thead><tr><th>Table</th><th>Rows</th>{stage === 'rules' && <th>Field mapping</th>}<th>{stage === 'profiling' ? 'Profile status' : stage === 'rules' ? 'Rules applied' : 'Silver output'}</th><th className="num">{stage === 'profiling' ? 'Filled' : stage === 'rules' ? 'Rules' : 'Held back'}</th><th /></tr></thead>
                     <tbody>{tables.map((table) => {
                       const output = layer.get(table.name)
                       const hasRules = canManage && !!output?.rules
@@ -306,6 +315,7 @@ function ConnectorWorkspace({ source, stage, canManage, onSelectTables, onOpenTa
                         <tr key={table.name} className={available ? 'clickable' : undefined} tabIndex={available ? 0 : undefined} onClick={() => available && openTable(table.name)} onKeyDown={(event) => available && (event.key === 'Enter' || event.key === ' ') && openTable(table.name)}>
                           <td className="is-main"><b className="dq-name">{table.name}</b></td>
                           <td className="num muted">{n(table.rows)}</td>
+                          {stage === 'rules' && <td><MappedCell state={mapping.data ? mapped(table.name) : null} loading={!mapping.data && !mapping.error} to={mapTarget} /></td>}
                           <td><Pill tone={hasRules || stage === 'profiling' ? 'ok' : 'plain'}>{status}</Pill></td>
                           <td className="num">{restricted ? '—' : stage === 'profiling' ? `${table.filled ?? 0}%` : stage === 'rules' ? n(output?.rules ?? 0) : n(output?.rejected ?? 0)}</td>
                           <td className="dq-go">{available && <Icon name="chevron-right" size={16} />}</td>
@@ -323,6 +333,22 @@ function ConnectorWorkspace({ source, stage, canManage, onSelectTables, onOpenTa
         )}
       </section>
     </>
+  )
+}
+
+// Whether a table is mapped: its customer ID column is set (the table can build customers) and how many
+// customer fields it holds. Unmapped tables get no suggested rules.
+function MappedCell({ state, loading, to }: { state: { id: boolean; fields: number } | null; loading: boolean; to: string }) {
+  if (loading) return <span className="muted text-sm">…</span>
+  if (!state) return <span className="muted text-sm">—</span>
+  if (state.id) {
+    return <Pill tone="ok">{`Mapped · ${n(state.fields)} field${state.fields === 1 ? '' : 's'}`}</Pill>
+  }
+  return (
+    <span className="row" style={{ gap: 6 }}>
+      <Pill tone={state.fields ? 'warn' : 'plain'}>{state.fields ? 'No customer ID' : 'Not mapped'}</Pill>
+      <Link className="link text-sm" to={to} onClick={(e) => e.stopPropagation()}>Map</Link>
+    </span>
   )
 }
 

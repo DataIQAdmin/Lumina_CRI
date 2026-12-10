@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
 
 import { api } from '../../api/client'
 import type { Links, MappingChoice, Place } from '../../api/types'
@@ -30,7 +31,8 @@ export function MapStep({ code, source, onBack, onDone }: { code: string; source
     return (
       <section className="card">
         <EmptyState icon="search" title="No checked tables yet">
-          Check a table of {source} first.
+          Mapping lists the tables Lumina has read. Read a table of {source} on{' '}
+          <Link to={`/studio/data/profiling?source=${encodeURIComponent(code)}&step=tables`}>Data profiling</Link>, then come back.
         </EmptyState>
       </section>
     )
