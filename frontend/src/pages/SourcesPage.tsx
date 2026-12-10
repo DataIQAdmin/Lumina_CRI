@@ -184,6 +184,22 @@ function SourceDialog({ source, canRead, onClose }: { source: Source; canRead: b
       {error && <p className="sx-error">{error}</p>}
       {canRead && names === null && !error && <Loader kind="scan" label="Asking the source for its tables" />}
       <div className="sx-checks">
+        {canRead && tables.length > 1 && (
+          <label>
+            <input
+              type="checkbox"
+              checked={tables.every((t) => ticked.has(t))}
+              ref={(el) => {
+                if (el) el.indeterminate = ticked.size > 0 && !tables.every((t) => ticked.has(t))
+              }}
+              onChange={() => setTicked(tables.every((t) => ticked.has(t)) ? new Set() : new Set(tables))}
+            />
+            <span className="sx-grow">
+              <b>Select all tables</b>
+              <small>{n(ticked.size)} of {n(tables.length)} selected</small>
+            </span>
+          </label>
+        )}
         {tables.map((t) => {
           const d = info(t)
           return (

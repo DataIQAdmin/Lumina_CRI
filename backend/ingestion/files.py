@@ -98,17 +98,28 @@ class RemovalPlan:
     corrections: int = 0
 
 
+def _raw_names(source, file_ids):
+    """Raw tables that go with these files: each file is read as a table named after it, and a table stays while
+    another upload of the same name is kept."""
+    from .raw import _table_name
+
+    leaving = {_table_name(f.name) for f in source.uploads.filter(id__in=file_ids)}
+    staying = {_table_name(f.name) for f in source.uploads.exclude(id__in=file_ids)}
+    return leaving - staying
+
+
 def _doomed(source, file_ids):
-    """Rows found only in the files being removed, their profiles, and the people only those describe."""
+    """Rows found only in the files being removed, their profiles, and the people only those describe. Profiles
+    are built from the raw tables, so their customer IDs come from there; the older sync's rows add their own."""
     from ingestion.models import SourceRecord
-    from matching.removal import doomed
+    from matching.removal import doomed, leaving_keys
 
     by_file = _ids_by_file(source)
     leaving = set().union(*(by_file.get(i, set()) for i in file_ids)) if file_ids else set()
     staying = set().union(*(ids for i, ids in by_file.items() if i not in file_ids)) if by_file else set()
     keys = leaving - staying
     records = SourceRecord.objects.filter(source=source, source_record_id__in=keys)
-    profiles, people = doomed([source], keys)
+    profiles, people = doomed([source], keys | leaving_keys(source, _raw_names(source, file_ids)))
     return records, profiles, people
 
 
@@ -116,8 +127,9 @@ def removal_plan(source, file_ids):
     from matching.removal import counts
 
     file_ids = set(source.uploads.filter(id__in=file_ids).values_list("id", flat=True))
-    records, _, people = _doomed(source, file_ids)
-    return RemovalPlan(files=len(file_ids), records=records.count(), customers=len(people), **counts(people))
+    records, profiles, people = _doomed(source, file_ids)
+    return RemovalPlan(files=len(file_ids), records=max(records.count(), profiles.count()), customers=len(people),
+                       **counts(people))
 
 
 def refresh(source, started_by):
@@ -145,13 +157,14 @@ def set_status(source, file_ids, status, started_by):
 @transaction.atomic
 def remove_files(source, file_ids, started_by):
     from ingestion.models import RawRecord
-    from matching.removal import forget
+    from matching.removal import drop_raw_tables, forget
 
     file_ids = set(source.uploads.filter(id__in=file_ids).values_list("id", flat=True))
     plan = removal_plan(source, file_ids)
     records, profiles, people = _doomed(source, file_ids)
     record_ids = list(records.values_list("source_record_id", flat=True))
     forget(profiles, people)
+    drop_raw_tables(source, _raw_names(source, file_ids))  # before refresh, which re-reads every raw table
     records.delete()
     RawRecord.objects.filter(source=source, source_record_id__in=record_ids).delete()
     source.uploads.filter(id__in=file_ids).delete()

@@ -108,12 +108,20 @@ class RemovalPlan:
     corrections: int = 0
 
 
+def _raw_names(source, keys):
+    """Raw-table names of these customer tables (a database table is read into the raw layer under its name)."""
+    return {t["object"] for t in customer_tables(source.mapping) if t["key"] in keys}
+
+
 def _doomed(source, keys):
+    """(rows of the older sync, profiles only these tables describe, people only those describe). Profiles are
+    built from the raw tables, so their customer IDs come from there; rows of the older sync add their own."""
     from ingestion.models import SourceRecord
-    from matching.removal import doomed
+    from matching.removal import doomed, leaving_keys
 
     records = SourceRecord.objects.filter(source=source, origin_table__in=keys)
-    profiles, people = doomed([source], set(records.values_list("source_record_id", flat=True)))
+    ids = leaving_keys(source, _raw_names(source, keys)) | set(records.values_list("source_record_id", flat=True))
+    profiles, people = doomed([source], ids)
     return records, profiles, people
 
 
@@ -128,20 +136,22 @@ def removal_plan(source, keys):
     from matching.removal import counts
 
     keys = _removable(source, keys)
-    records, _, people = _doomed(source, keys)
-    return RemovalPlan(tables=len(keys), records=records.count(), customers=len(people), **counts(people))
+    records, profiles, people = _doomed(source, keys)
+    return RemovalPlan(tables=len(keys), records=max(records.count(), profiles.count()), customers=len(people),
+                       **counts(people))
 
 
 @transaction.atomic
 def remove_tables(source, keys, started_by):
     from ingestion.models import RawRecord
-    from matching.removal import forget
+    from matching.removal import drop_raw_tables, forget
 
     keys = _removable(source, keys)
     plan = removal_plan(source, keys)
     records, profiles, people = _doomed(source, keys)
     record_ids = list(records.values_list("source_record_id", flat=True))
     forget(profiles, people)
+    drop_raw_tables(source, _raw_names(source, keys))  # before refresh, which re-reads every raw table
     records.delete()
     RawRecord.objects.filter(source=source, source_record_id__in=record_ids).delete()
     mapping = dict(source.mapping or {})
