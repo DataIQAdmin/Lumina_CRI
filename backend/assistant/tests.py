@@ -58,6 +58,7 @@ def test_finds_a_customer_reads_the_briefing_and_answers(admin, monkeypatch):
     assert got.status_code == 200, got.json()
     body = got.json()
     assert body.pop("suggestions")[1] == f"KYC status of {person}"  # next questions offered under the answer
+    assert body.pop("source") == "From Lumina's matched customer records."  # where the answer's data came from, shown under it
     assert body == {"answer": f"{person}: nothing to flag.", "people": [person],
                     "context": {"people": [person], "person": person}}  # what a follow-up may refer to
     assert {"find_customer", "get_customer", "get_briefing", "count_customers", "describe_table"} <= set(seen[0]["tools"])
@@ -256,6 +257,7 @@ def test_answer_streams_with_tool_calls_in_pieces(admin, monkeypatch):
     assert got[0]["text"] == "Preparing the briefing"
     assert "".join(e["text"] for e in got if e["type"] == "delta") == f"{person}: nothing to flag."
     assert got[-1].pop("suggestions")
+    assert got[-1].pop("source") == "From Lumina's matched customer records."  # where the answer's data came from, shown under it
     assert got[-1] == {"type": "done", "people": [person], "context": {"people": [person], "person": person}}
     event = AuditEvent.objects.get(action=AuditEvent.AI_REQUEST)
     assert event.detail["streamed"] and event.detail["tools"] == ["get_briefing"]
