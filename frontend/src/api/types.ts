@@ -623,6 +623,37 @@ export interface RawTableProfile extends RawTable {
 // Rules: one regex per column; only rows passing all of them reach silver (backend ingestion/rules.py).
 // Lumina AI chat: a regex for a format described in words, with no table picked. pattern is '' when the
 // request was not about a format; explanation is then the reply.
+// What a follow-up question may refer to ("which of them…", "the first one", "his mobile"): filter words and
+// customer IDs already shown, sent back with the next question.
+export interface AssistantContext {
+  filters?: Record<string, string>
+  people?: string[]
+  person?: string
+}
+
+// Bars for a breakdown answer, e.g. customers per state.
+export interface AssistantChart {
+  title: string
+  bars: { label: string; value: number }[]
+}
+
+export interface AssistantAnswer {
+  answer: string
+  people: string[] // customer IDs the answer was about
+  context?: AssistantContext
+}
+
+export interface AssistantStreamEvent {
+  type: 'status' | 'delta' | 'reset' | 'done' | 'error'
+  text?: string // status: what is being looked up; delta: more of the answer
+  people?: string[] // done
+  context?: AssistantContext // done
+  suggestions?: string[] // done: next questions to offer
+  chart?: AssistantChart // done
+  source?: string // done: where the customer data in the answer came from
+  detail?: string // error
+}
+
 export interface RegexGeneration {
   pattern: string
   explanation: string

@@ -24,7 +24,7 @@ services:
       - key: FIELD_ENCRYPTION_KEY
         sync: false
       - key: LLM_API_KEY
-        sync: false  # the AI regex helper; free key from console.groq.com. Empty turns the helper off.
+        sync: false  # only for an internal Ollama gateway. Hosted AI services are refused (ai/guard.py), so the helper stays off here.
       - key: CSRF_TRUSTED_ORIGINS
         sync: false
       - key: SYNC_RUNNER_TOKEN

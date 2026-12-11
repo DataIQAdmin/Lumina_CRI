@@ -1,8 +1,8 @@
 from django.urls import include, path
 from rest_framework.routers import DefaultRouter
 
-from . import (admin_views, connector_views, home_views, ingest_views, interaction_views, mapping_views, match_views, profiling_views,
-               raw_views, rule_views, studio_views, views)
+from . import (admin_views, assistant_views, connector_views, home_views, ingest_views, interaction_views, mapping_views,
+               match_views, profiling_views, raw_views, rule_views, studio_views, views)
 
 router = DefaultRouter()
 router.register("sources", views.SourceViewSet, basename="source")
@@ -53,6 +53,10 @@ urlpatterns = [
     path("rules/<slug:code>/suggested/", rule_views.suggested),
     path("regex/check/", rule_views.check),
     path("regex/generate/", rule_views.generate),
+    path("assistant/chat/", assistant_views.chat),
+    path("assistant/stream/", assistant_views.chat_stream),
+    path("assistant/warm/", assistant_views.warm_up),
+    path("assistant/status/", assistant_views.status, name="assistant-status"),
     path("regex/library/", rule_views.library),
     path("regex/library/<int:pk>/", rule_views.library_item),
     path("regex/test/", rule_views.test),

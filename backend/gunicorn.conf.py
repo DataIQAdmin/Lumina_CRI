@@ -5,3 +5,9 @@ default 30 seconds on the free plan's small CPU; a worker stopped halfway restar
 """
 
 timeout = 120
+
+# Lumina Assistant streams its answers (/api/assistant/stream/), which keeps a request open while the model writes.
+# With the default sync worker that request would block every other one; threads let one worker serve others
+# meanwhile.
+worker_class = "gthread"
+threads = 8
