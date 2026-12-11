@@ -2,7 +2,7 @@ from django.urls import include, path
 from rest_framework.routers import DefaultRouter
 
 from . import (admin_views, assistant_views, connector_views, home_views, ingest_views, interaction_views, mapping_views,
-               match_views, profiling_views, raw_views, rule_views, studio_views, views)
+               match_views, profiling_views, raw_views, rule_views, setup_views, studio_views, views)
 
 router = DefaultRouter()
 router.register("sources", views.SourceViewSet, basename="source")
@@ -60,6 +60,7 @@ urlpatterns = [
     path("regex/library/", rule_views.library),
     path("regex/library/<int:pk>/", rule_views.library_item),
     path("regex/test/", rule_views.test),
+    path("setup/<slug:code>/", setup_views.source_setup),
     path("silver/<slug:code>/", rule_views.silver_tables),
     path("silver/<slug:code>/rows/", rule_views.silver_rows),
     path("pipeline/", rule_views.pipeline),
