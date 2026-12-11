@@ -7,6 +7,7 @@ import { useApi } from '../api/useApi'
 import { useCan } from '../auth/AuthContext'
 import { ConnectorFields } from '../components/ConnectorFields'
 import { ConnectorLogo } from '../components/ConnectorLogo'
+import { ReadTablesStep } from '../components/ReadTablesStep'
 import { DeleteConnectorCard } from '../components/DeleteConnectorCard'
 import { SourceSwitchCard } from '../components/SourceSwitchCard'
 import { UploadedFilesCard } from '../components/UploadedFilesCard'
@@ -133,7 +134,7 @@ export function ConnectorSetupPage() {
 const MULTI_TABLE = ['postgresql', 'mysql', 'mongodb', 'snowflake', 'databricks', 'servicenow', 'salesforce', 'cloudera']
 
 // The old flow fed the customer pages: map columns, set trust, sync. It is off while those are rebuilt; connectors
-// only need their connection now, and tables are read on Data profiling.
+// only need their connection now, and the customer tables are read right after it (ReadTablesStep).
 const CUSTOMER_STEPS = false as boolean
 
 function SetupSteps({ source, type, onChanged }: { source: Source; type: ConnectorType; onChanged: () => void }) {
@@ -161,6 +162,7 @@ function SetupSteps({ source, type, onChanged }: { source: Source; type: Connect
       ) : (
         <ConnectionStep source={source} type={type} onChanged={onChanged} />
       )}
+      <ReadTablesStep key={filesVersion} source={source} title={<StepTitle n={2} text={type.type === 'file_upload' ? 'Read the files' : 'Customer tables'} />} />
       {CUSTOMER_STEPS && (
         <>
           <MappingStep source={source} type={type} onChanged={onChanged} refresh={filesVersion} />

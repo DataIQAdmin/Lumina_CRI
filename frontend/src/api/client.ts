@@ -55,6 +55,7 @@ import type {
   PersonCorrection,
   ReviewQueue,
   QualitySummary,
+  SourceSetup,
 } from './types'
 import { ORG_BASE } from '../organization'
 
@@ -371,6 +372,7 @@ export const api = {
   regexDelete: (id: number) => request<void>('DELETE', `/regex/library/${id}/`),
   regexTest: (code: string, table: string, pattern: string) =>
     post<{ columns: { column: string; matched: number; filled: number }[] }>('/regex/test/', { code, table, pattern }),
+  sourceSetup: (code: string) => get<SourceSetup>(`/setup/${code}/`),
   silverTables: (code: string) => get<{ code: string; name: string; tables: SilverTable[] }>(`/silver/${code}/`),
   rawRows: (code: string, table: string, page: number) =>
     get<{ column_names: string[]; page: number; page_size: number; count: number; results: unknown[][] }>(
