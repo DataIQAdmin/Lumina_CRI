@@ -602,6 +602,11 @@ def quality_summary(request):
     """GET /api/people/quality/  The data quality dashboard: the average of each dimension across every live golden
     record, how many records fall below quality_min on each, and the fields that most often pull scores down.
     Counts and field names only: no customer data."""
+    return Response(quality_data())
+
+
+def quality_data():
+    """The data quality dashboard's figures (see quality_summary). Also used by Lumina Assistant."""
     from collections import Counter
 
     from matching.golden_store import LIVE
@@ -626,4 +631,4 @@ def quality_summary(request):
     rows = [{"field": f, "label": GOLDEN_LABELS.get(f, f), **{k: worst[k][f] for k in worst}} for f in fields]
     rows.sort(key=lambda r: (-(r["missing"] + r["unconfirmed"] + r["disagree"] + r["conflicts"]), r["field"]))
     out["fields"] = rows[:10]
-    return Response(out)
+    return out

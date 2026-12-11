@@ -210,6 +210,24 @@ Complaints and anything not resolved stay open (and in the briefing) until someo
 account, Aadhaar and PAN numbers typed into a note are masked before saving. Logging and closing go to the audit log
 (without the note itself), and conversations follow the customer through merges.
 
+## Lumina AI (local model)
+
+Lumina AI has two modes in the side panel: **Customers** (Lumina Assistant: questions about customers, sources and data quality) and **Regex** (writes validation patterns). Both use a language model inside our own network. Customer data never goes to an outside AI service:
+
+- `backend/ai/client.py` is the only way to the model. `backend/ai/guard.py` refuses any `LLM_BASE_URL` whose host resolves to a public internet address, and refuses redirects. No setting turns this off.
+- The assistant reads data only through read-only tools (`backend/assistant/tools.py`), run as the person asking, so the same masking and roles apply as on the screens. A tool the person's role may not use is never offered to the model.
+- Common questions are answered without the model (`backend/assistant/router.py`): "brief me on <name>", "KYC status of <name>", "trust score of <name>", "find <name>", "what is waiting", "data quality". These work even with `LLM_ENABLED=false`.
+- `backend/ai/pii.py` masks PAN, Aadhaar, mobile numbers and emails that people type before they reach the regex model or the audit log.
+- Every question is written to the audit log (`Asked the AI helper`) with the tools used and the customers looked at.
+- Answers stream into the panel as the model writes them (`/api/assistant/stream/`, one JSON event per line). A proxy in front of Lumina must not buffer that path; gunicorn uses threaded workers so a streamed answer does not block other requests.
+
+| Where | Model server | Setup |
+|---|---|---|
+| Your machine | Ollama | `docker compose --profile ai up -d`, then `docker compose exec ollama ollama pull qwen2.5:7b`, then `LLM_ENABLED=true` in `.env`. Or install Ollama directly. |
+| Company / bank server | vLLM on an NVIDIA GPU (many users at once) | `deploy/ai/docker-compose.vllm.yml`: the settings for the backend are at the top of that file. |
+
+Both speak the same OpenAI-compatible API, so moving from Ollama to vLLM, or to another model, only changes `LLM_BASE_URL` and `LLM_MODEL`.
+
 ## Platform console
 
 The Lumina platform team works at **/platform** (not linked from the landing page). Platform logins live in the shared

@@ -39,6 +39,10 @@ import type {
   RawTable,
   RawTableProfile,
   RegexCheck,
+  AssistantAnswer,
+  AssistantChart,
+  AssistantContext,
+  AssistantStreamEvent,
   RegexGeneration,
   RegexLibrary,
   RuleColumns,
@@ -316,6 +320,51 @@ export const api = {
     post<{ removed: number }>(`/rules/${code}/remove/`, { table, column }),
   regexGenerate: (wish: string, history: { role: 'user' | 'assistant'; text: string; regex?: string }[] = []) =>
     post<RegexGeneration>('/regex/generate/', { wish, history }),
+  // Lumina Assistant: questions about customers, answered by the model on our own servers.
+  // Sent when the Lumina AI panel opens: the model starts reading its instructions so the first answer is quicker.
+  assistantWarm: () => post<{ warming: boolean }>('/assistant/warm/', {}),
+  assistantStatus: () => get<{ model: boolean }>('/assistant/status/'),
+  assistantChat: (question: string, history: { role: 'user' | 'assistant'; text: string }[] = []) =>
+    post<AssistantAnswer>('/assistant/chat/', { question, history }),
+  // The same, streamed: onEvent gets {type: 'status'|'delta'|'reset', text?} while the answer is written; resolves
+  // with the customer IDs it was about. Lines of JSON (application/x-ndjson) from /assistant/stream/.
+  assistantStream: async (question: string, history: { role: 'user' | 'assistant'; text: string }[],
+    onEvent: (event: AssistantStreamEvent) => void, signal?: AbortSignal,
+    context?: AssistantContext): Promise<{ people: string[]; context?: AssistantContext; suggestions?: string[]; chart?: AssistantChart; source?: string }> => {
+    const response = await fetch(`${ORG_BASE}/api/assistant/stream/`, {
+      method: 'POST',
+      credentials: 'same-origin',
+      // application/json too: Django REST framework checks Accept before the view runs, and its errors (sign-in,
+      // rate limit) come back as JSON.
+      headers: { Accept: 'application/x-ndjson, application/json', 'Content-Type': 'application/json', 'X-CSRFToken': csrfToken() },
+      body: JSON.stringify({ question, history, context }),
+      signal,
+    })
+    if (!response.ok || !response.body) {
+      const data = await response.json().catch(() => ({}))
+      if (response.status === 403 && data.detail === 'Authentication credentials were not provided.') {
+        window.dispatchEvent(new Event(SIGNED_OUT_EVENT))
+      }
+      throw new ApiError(response.status, data.detail ?? `Request failed (${response.status})`)
+    }
+    const reader = response.body.getReader()
+    const decoder = new TextDecoder()
+    let buffer = ''
+    for (;;) {
+      const { value, done } = await reader.read()
+      buffer += decoder.decode(value, { stream: !done })
+      const lines = buffer.split('\n')
+      buffer = done ? '' : lines.pop() ?? ''
+      for (const line of lines) {
+        if (!line.trim()) continue
+        const event = JSON.parse(line) as AssistantStreamEvent
+        if (event.type === 'error') throw new ApiError(400, event.detail ?? 'The assistant did not answer.')
+        if (event.type === 'done') return { people: event.people ?? [], context: event.context, suggestions: event.suggestions, chart: event.chart, source: event.source }
+        onEvent(event)
+      }
+      if (done) throw new ApiError(0, 'The answer was cut off. Please try again.')
+    }
+  },
   regexCheck: (pattern: string) => post<RegexCheck>('/regex/check/', { pattern }),
   regexLibrary: () => get<RegexLibrary>('/regex/library/'),
   regexSave: (name: string, pattern: string) => post<SavedRegex>('/regex/library/', { name, pattern }),

@@ -186,11 +186,17 @@ CONNECTORS_ALLOW_PRIVATE_HOSTS = os.getenv('CONNECTORS_ALLOW_PRIVATE_HOSTS', str
 # The most rows one sync reads from a source, and how long one query may run.
 CONNECTOR_MAX_ROWS = int(os.getenv('CONNECTOR_MAX_ROWS', '50000'))
 
-# The AI regex helper (ingestion/regex_ai.py): any OpenAI-compatible API, by default Groq's free tier. Without a
-# key the helper is off. The key is a secret: set it on the server, never in the repo.
+# The AI helper (ingestion/regex_ai.py) talks to a language model on our own infrastructure: Ollama's
+# OpenAI-compatible API on this machine or a server inside the company network. Customer data must never leave
+# that network, so ai/guard.py refuses any LLM_BASE_URL whose host resolves to a public internet address; there is
+# no setting to turn that off. The helper is off until LLM_ENABLED=true. LLM_API_KEY is optional (only for an
+# internal gateway in front of Ollama that asks for one); it is a secret: set it on the server, never in the repo.
+LLM_ENABLED = os.getenv('LLM_ENABLED', 'false').lower() == 'true'
 LLM_API_KEY = os.getenv('LLM_API_KEY', '')
-LLM_BASE_URL = os.getenv('LLM_BASE_URL', 'https://api.groq.com/openai/v1')
-LLM_MODEL = os.getenv('LLM_MODEL', 'openai/gpt-oss-20b')
+LLM_BASE_URL = os.getenv('LLM_BASE_URL', 'http://localhost:11434/v1')
+LLM_MODEL = os.getenv('LLM_MODEL', 'qwen2.5:7b')
+LLM_TIMEOUT_SECONDS = int(os.getenv('LLM_TIMEOUT_SECONDS', '60'))  # a local model on CPU is slower than a hosted one
+LLM_MAX_TOKENS = int(os.getenv('LLM_MAX_TOKENS', '500'))  # longest answer the model may write
 CONNECTOR_TIMEOUT_SECONDS = int(os.getenv('CONNECTOR_TIMEOUT_SECONDS', '30'))
 
 # Synthetic demo data, one folder per organization: fake_sources/<schema>/ holds that bank's core banking

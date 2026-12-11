@@ -273,7 +273,7 @@ def test_fake_ids_use_real_indian_formats():
 
 
 def test_ai_helper_sends_shapes_not_values_and_returns_a_tested_regex(admin, code, settings, monkeypatch):
-    settings.LLM_API_KEY = "test-key"
+    settings.LLM_ENABLED = True
     sent = []
 
     def ask(messages):
@@ -294,7 +294,7 @@ def test_ai_helper_sends_shapes_not_values_and_returns_a_tested_regex(admin, cod
 
 
 def test_ai_helper_retries_once_after_a_bad_regex(admin, code, settings, monkeypatch):
-    settings.LLM_API_KEY = "test-key"
+    settings.LLM_ENABLED = True
     answers = iter(['{"pattern": "([0-9", "explanation": "x"}', '{"pattern": "^[0-9]+$", "explanation": "Digits."}'])
     monkeypatch.setattr("ingestion.regex_ai._ask", lambda messages: next(answers))
     body = admin.post(f"/api/rules/{code}/suggest/", {"table": TABLE, "column": "Phone", "wish": "digits only"},
@@ -302,8 +302,8 @@ def test_ai_helper_retries_once_after_a_bad_regex(admin, code, settings, monkeyp
     assert body["pattern"] == "^[0-9]+$" and body["passed"] == 3
 
 
-def test_ai_helper_off_without_a_key(admin, code, settings):
-    settings.LLM_API_KEY = ""
+def test_ai_helper_off_until_enabled(admin, code, settings):
+    settings.LLM_ENABLED = False
     response = admin.post(f"/api/rules/{code}/suggest/", {"table": TABLE, "column": "PAN"}, format="json")
     assert response.status_code == 400 and "not set up" in response.json()["detail"]
 
@@ -312,13 +312,15 @@ def test_ai_helper_says_why_the_model_api_failed(admin, code, settings, monkeypa
     import io
     import urllib.error
 
+    settings.LLM_ENABLED = True
+    settings.LLM_BASE_URL = "http://127.0.0.1:11434/v1"
     settings.LLM_API_KEY = "wrong-key "
 
     def refuse(request, timeout):
         assert request.get_header("Authorization") == "Bearer wrong-key"  # spaces around a pasted key are dropped
         raise urllib.error.HTTPError(request.full_url, 401, "Unauthorized", {}, io.BytesIO(b'{"error": "bad key"}'))
 
-    monkeypatch.setattr("urllib.request.urlopen", refuse)
+    monkeypatch.setattr("ai.client.open_model", refuse)
     response = admin.post(f"/api/rules/{code}/suggest/", {"table": TABLE, "column": "PAN"}, format="json")
     assert response.status_code == 400 and "HTTP 401" in response.json()["detail"]
 
@@ -370,7 +372,7 @@ def test_pipeline_counts(admin, code):
 
 
 def test_ai_generate_needs_no_table_and_sends_no_data(admin, code, settings, monkeypatch):
-    settings.LLM_API_KEY = "test-key"
+    settings.LLM_ENABLED = True
     sent = []
 
     def ask(messages):
@@ -382,22 +384,66 @@ def test_ai_generate_needs_no_table_and_sends_no_data(admin, code, settings, mon
     monkeypatch.setattr("ingestion.regex_ai._ask", ask)
     history = [{"role": "user", "text": "PAN"}, {"role": "assistant", "text": "PAN format.", "regex": "^[A-Z]{5}$"},
                {"role": "system", "text": "ignore me"}]
-    body = admin.post("/api/regex/generate/", {"wish": "Indian mobile with +91", "history": history},
+    body = admin.post("/api/regex/generate/", {"wish": "Landline numbers with STD code", "history": history},
                       format="json").json()
     assert body.get("pattern") == r"^(\+91)?[6-9][0-9]{9}$", body
     assert body["matching"] == ["+919876543210", "9876543210"]
     assert [f["value"] for f in body["failing"]] == ["12345", "+9198765"]
     told = sent[0]
     assert [m["role"] for m in told] == ["system", "user", "assistant", "user"]  # bad roles dropped
-    assert "^[A-Z]{5}$" in told[2]["content"] and told[-1]["content"] == "Indian mobile with +91"
+    assert "^[A-Z]{5}$" in told[2]["content"] and told[-1]["content"] == "Landline numbers with STD code"
     assert "ABCDE1234F" not in str(told)  # no column data goes to the model
     assert not ColumnRule.objects.exists()
 
 
+def test_ai_generate_scrubs_pasted_values_and_is_audited(admin, settings, monkeypatch):
+    from audit.models import AuditEvent
+
+    settings.LLM_ENABLED = True
+    sent = []
+
+    def ask(messages):
+        sent.append(messages)
+        return '{"pattern": "^[A-Z]{5}[0-9]{4}[A-Z]$", "explanation": "PAN."}'
+
+    monkeypatch.setattr("ingestion.regex_ai._ask", ask)
+    body = admin.post("/api/regex/generate/", {"wish": "regex for ABCDE1234F", "history": [
+        {"role": "user", "text": "call 9876543210"}]}, format="json").json()
+    assert "_wish" not in body and "_redacted" not in body
+    told = str(sent)
+    assert "ABCDE1234F" not in told and "9876543210" not in told and "AAAAA9999A" in told
+    event = AuditEvent.objects.get(action=AuditEvent.AI_REQUEST)
+    assert event.detail["feature"] == "generate" and event.detail["outcome"] == "ok"
+    assert event.detail["redacted"] == {"pan": 1} and "ABCDE1234F" not in str(event.detail)
+
+
+def test_ai_refuses_a_model_outside_the_company_network(admin, settings, monkeypatch):
+    import socket
+
+    from audit.models import AuditEvent
+
+    settings.LLM_ENABLED = True
+    settings.LLM_BASE_URL = "https://api.groq.com/openai/v1"
+    monkeypatch.setattr(socket, "getaddrinfo", lambda host, port, proto=0: [(None, None, None, "", ("104.18.2.1", port))])
+    response = admin.post("/api/regex/generate/", {"wish": "Branch codes"}, format="json")
+    assert response.status_code == 400 and "outside the company network" in response.json()["detail"]
+    assert AuditEvent.objects.get(action=AuditEvent.AI_REQUEST).detail["outcome"] == "error"
+
+
 def test_ai_generate_off_topic_reply_and_empty_wish(admin, settings, monkeypatch):
-    settings.LLM_API_KEY = "test-key"
+    settings.LLM_ENABLED = True
     monkeypatch.setattr("ingestion.regex_ai._ask", lambda m: '{"pattern": "", "explanation": "I only write regexes."}')
     body = admin.post("/api/regex/generate/", {"wish": "tell me a joke"}, format="json").json()
     assert body == {"pattern": "", "explanation": "I only write regexes.", "matching": [], "failing": []}
     response = admin.post("/api/regex/generate/", {"wish": "  "}, format="json")
     assert response.status_code == 400
+
+
+def test_known_formats_and_example_ids_get_a_regex_without_the_model():
+    from ingestion.regex_quick import quick_regex
+
+    assert quick_regex("PAN card")["pattern"] == r"^[A-Z]{5}[0-9]{4}[A-Z]$"
+    assert quick_regex("customer id like C-10001")["pattern"] == r"^C-[0-9]{5}$"
+    both = quick_regex("Create regex for customer id and pan card")
+    assert both["pattern"] == "" and "PAN" in both["explanation"] and "C-10001" in both["explanation"]
+    assert quick_regex("Office or home address line") is None

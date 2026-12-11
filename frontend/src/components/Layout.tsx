@@ -238,10 +238,11 @@ export function Layout() {
               <span className="find-text">Search pages and tables…</span>
               <kbd>Ctrl K</kbd>
             </button>
-            <button type="button" className={`genie-trigger${genieOpen ? ' is-active' : ''}`} onClick={() => setGenieOpen((open) => !open)} aria-expanded={genieOpen} aria-controls="genie-panel">
+            {/* Hidden while the panel is open; the panel's close button brings it back. */}
+            {!genieOpen && <button type="button" className="genie-trigger" onClick={() => setGenieOpen(true)} aria-expanded={false} aria-controls="genie-panel">
               <span className="genie-trigger-mark" aria-hidden="true"><BrandMark size={20} /></span>
               <span>Lumina AI</span>
-            </button>
+            </button>}
           </div>
         </header>
         {reading && <div className="read-bar" role="progressbar" aria-label="Loading" />}

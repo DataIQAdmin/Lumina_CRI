@@ -9,6 +9,7 @@ also need view_pii.
 import hashlib
 from collections import Counter
 
+from django.conf import settings
 from django.core.cache import cache
 from django.db import connection, transaction
 from django.db.models import Count, Max
@@ -145,10 +146,14 @@ def suggest(request, code):
         return error
     if column not in table.columns:
         return _bad("This table has no such column.")
+    target = f"source {code}"[:100]
     try:
-        return Response(ai_suggest(table, column, str(request.data.get("wish") or "")))
+        answer = ai_suggest(table, column, str(request.data.get("wish") or ""))
     except AiError as exc:
+        _audit_ai(request, "suggest", target, error=str(exc), column=f"{name}.{column}")
         return _bad(str(exc))  # not 503: the screen reads 502-504 as "the server is waking up" and waits
+    _audit_ai(request, "suggest", target, answer, column=f"{name}.{column}")
+    return Response(answer)
 
 
 @api_view(["POST"])
@@ -160,9 +165,24 @@ def generate(request):
     data is sent to the AI. history: the earlier chat turns [{role, text, regex?}] so a follow-up can refine it."""
     history = request.data.get("history")
     try:
-        return Response(ai_generate(str(request.data.get("wish") or ""), history if isinstance(history, list) else None))
+        answer = ai_generate(str(request.data.get("wish") or ""), history if isinstance(history, list) else None)
     except AiError as exc:
+        _audit_ai(request, "generate", "regex chat", error=str(exc))
         return _bad(str(exc))
+    _audit_ai(request, "generate", "regex chat", answer)
+    return Response(answer)
+
+
+def _audit_ai(request, feature, target, answer=None, error="", **detail):
+    """One audit event per AI request: who asked, which model, what was asked (after personal values were
+    replaced by their shapes) and what came back. Removes the private _wish/_redacted keys from `answer`."""
+    answer = answer if answer is not None else {}
+    wish, redacted = answer.pop("_wish", ""), answer.pop("_redacted", {})
+    quick = answer.pop("_quick", False)
+    record(request, AuditEvent.AI_REQUEST, target=target, feature=feature,
+           model="none (regex library)" if quick else settings.LLM_MODEL,
+           wish=wish[:500], redacted=redacted, pattern=answer.get("pattern", "")[:300],
+           outcome="error" if error else "ok", error=error[:300], **detail)
 
 
 @api_view(["POST"])

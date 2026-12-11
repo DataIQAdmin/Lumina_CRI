@@ -1,0 +1,53 @@
+# Production AI server for Lumina: vLLM serving Qwen2.5-7B-Instruct on one NVIDIA GPU, inside the bank's network.
+#
+# Lumina's backend talks to it through the OpenAI-compatible API; set on the backend server:
+#   LLM_ENABLED=true
+#   LLM_BASE_URL=http://<this server's internal address>:8000/v1
+#   LLM_MODEL=Qwen/Qwen2.5-7B-Instruct
+#   LLM_API_KEY=<the same value as VLLM_API_KEY below>
+# Lumina refuses any LLM_BASE_URL on the public internet (backend/ai/guard.py), so this server must have a private
+# address. Firewall port 8000 so only the Lumina backend can reach it.
+#
+# Needs: Linux, an NVIDIA GPU with 24 GB or more (L4, A10, RTX 4090), the NVIDIA driver and NVIDIA Container
+# Toolkit. Start:  VLLM_API_KEY=<random secret> docker compose -f docker-compose.vllm.yml up -d
+# More users: run this on a second GPU server and put both behind an internal load balancer.
+# The model is downloaded once from Hugging Face into the hf-cache volume. For a server with no internet access,
+# copy the model folder into the volume instead and set HF_HUB_OFFLINE=1. Only the model is downloaded: no
+# customer data ever leaves this server.
+
+services:
+  vllm:
+    image: vllm/vllm-openai:latest  # pin a tested version tag before going live
+    command:
+      - --model=Qwen/Qwen2.5-7B-Instruct
+      - --served-model-name=Qwen/Qwen2.5-7B-Instruct
+      - --max-model-len=16384           # how much one question may read (tool results included)
+      - --gpu-memory-utilization=0.90
+      - --enable-auto-tool-choice       # Lumina Assistant uses tool calling
+      - --tool-call-parser=hermes       # the tool-call format Qwen2.5 uses
+      - --disable-log-requests          # prompts hold customer data: keep them out of logs
+    environment:
+      VLLM_API_KEY: ${VLLM_API_KEY:?Set VLLM_API_KEY to a random secret}
+      HF_HUB_OFFLINE: ${HF_HUB_OFFLINE:-0}
+    ports:
+      - "8000:8000"
+    volumes:
+      - hf-cache:/root/.cache/huggingface
+    ipc: host
+    restart: unless-stopped
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8000/health || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 10
+      start_period: 300s  # first start downloads and loads the model
+
+volumes:
+  hf-cache:

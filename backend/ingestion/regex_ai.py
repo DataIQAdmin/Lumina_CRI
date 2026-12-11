@@ -4,27 +4,32 @@ Privacy: only the column name, the table name, how many values are filled, the s
 letters become A, small letters a, digits 9, so "ABCDE1234F" is sent as "AAAAA9999A") and, for columns with only a
 few different values that are not identity numbers, those values (like "Office", "Home"). Never a real value.
 
-The model runs at a hosted, OpenAI-compatible API (by default Groq's free tier). LLM_API_KEY, LLM_BASE_URL and
-LLM_MODEL come from the environment; without a key the helper is simply off. A suggestion is never applied on its
-own: the screen shows it with how many rows pass, and the person previews and applies it as usual.
+The model runs on our own infrastructure: Ollama's OpenAI-compatible API (LLM_BASE_URL, LLM_MODEL). ai/guard.py
+refuses any model address outside the company network, so nothing here can reach a hosted AI service. Anything a
+person types is passed through ai/pii.py first, which replaces identity numbers, phones and emails by their shape.
+The helper is off until LLM_ENABLED is true. A suggestion is never applied on its own: the screen shows it with how
+many rows pass, and the person previews and applies it as usual.
 """
 
 import json
 import logging
 import re
 import urllib.error
-import urllib.request
 from collections import Counter
 
 from django.conf import settings
 
+from ai import client
+from ai.guard import OutsideNetwork
+from ai.pii import scrub
+
 from .raw import is_identity
+from .regex_quick import quick_regex
 from .rules import RuleError, compile_rule, preview, rows_of, text_of
 
 log = logging.getLogger(__name__)
 
 MOST_SHAPES = 8
-TIMEOUT = 25  # seconds for one answer from the model
 
 SYSTEM = (
     "You write one regular expression that checks the values of one column in a bank's data table. "
@@ -59,24 +64,18 @@ def describe(table, column):
     profile = next((c for c in (table.profile or {}).get("columns", []) if c["name"] == column), {})
     listed = profile.get("values") or []
     if listed and not is_identity(column):
-        lines.append("The column holds only these values: " + ", ".join(repr(v["label"]) for v in listed))
+        lines.append("The column holds only these values: " + ", ".join(repr(scrub(str(v["label"]))[0]) for v in listed))
     return "\n".join(lines)
 
 
 def _ask(messages, json_mode=True):
     """The model's answer to a conversation, as text. If JSON mode is refused (HTTP 400), asks once more without
     it; _read pulls the JSON out of plain text too."""
-    payload = {"model": settings.LLM_MODEL, "messages": messages, "temperature": 0.1}
+    payload = {"messages": messages, "temperature": 0.1}
     if json_mode:
         payload["response_format"] = {"type": "json_object"}
-    body = json.dumps(payload).encode()
-    request = urllib.request.Request(
-        settings.LLM_BASE_URL.rstrip("/") + "/chat/completions", data=body, method="POST",
-        headers={"Authorization": f"Bearer {settings.LLM_API_KEY.strip()}", "Content-Type": "application/json",
-                 "User-Agent": "Lumina-CRI"})
     try:
-        with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
-            return json.loads(response.read())["choices"][0]["message"]["content"]
+        return client.post(payload)["choices"][0]["message"]["content"]
     except urllib.error.HTTPError as exc:
         raw = exc.read()[:20000].decode("utf-8", "replace")
         detail = raw[:300]
@@ -95,12 +94,15 @@ def _ask(messages, json_mode=True):
         if exc.code == 429:
             raise AiError("The AI helper is busy. Please try again in a minute.") from exc
         if exc.code == 401:
-            raise AiError("The AI key is not accepted (HTTP 401). Check LLM_API_KEY on the server.") from exc
+            raise AiError("The AI server refused the request (HTTP 401). Check LLM_API_KEY on the server.") from exc
         if exc.code in (400, 404) and "model" in detail.lower():
             raise AiError(f"The AI model {settings.LLM_MODEL!r} is not available (HTTP {exc.code}). "
-                          "Set LLM_MODEL on the server to a model the provider lists.") from exc
+                          "Pull it on the AI server (ollama pull <model>) or set LLM_MODEL to one it has.") from exc
         raise AiError(f"The AI helper did not answer (HTTP {exc.code}). Please try again, or pick from the "
                       "library.") from exc
+    except OutsideNetwork as exc:
+        log.error("AI helper: refused model address: %s", exc)
+        raise AiError(str(exc)) from exc
     except (urllib.error.URLError, TimeoutError, KeyError, ValueError) as exc:
         log.warning("AI helper: no answer from the model API: %r", exc)
         raise AiError("The AI helper did not answer (no connection). Please try again, or pick from the "
@@ -146,11 +148,13 @@ def examples(compiled, data):
 
 def suggest(table, column, wish=""):
     """A checked suggestion for one column: {pattern, explanation, passed, failed, total}. If the first regex is not
-    proper, the model is told why and asked once more."""
-    if not settings.LLM_API_KEY:
+    proper, the model is told why and asked once more. _wish (the request as sent) and _redacted ({kind: count} of
+    personal values taken out) are for the audit log; the view removes them before answering."""
+    if not settings.LLM_ENABLED:
         raise AiError("The AI helper is not set up yet. Pick a regex from the library meanwhile.")
+    wish, redacted = scrub(wish.strip()[:300])
     ask = describe(table, column) + "\n\n" + (
-        f"What the user wants: {wish.strip()[:300]}" if wish.strip() else "Suggest the correct format for this column.")
+        f"What the user wants: {wish}" if wish else "Suggest the correct format for this column.")
     messages = [{"role": "system", "content": SYSTEM}, {"role": "user", "content": ask}]
     for attempt in range(2):
         answer = _ask(messages)
@@ -164,7 +168,8 @@ def suggest(table, column, wish=""):
             continue
         matching, failing = examples(compile_rule(pattern), data)
         return {"pattern": pattern, "explanation": explanation, "matching": matching, "failing": failing,
-                "passed": tested["passed"], "failed": tested["failed"], "total": tested["total"]}
+                "passed": tested["passed"], "failed": tested["failed"], "total": tested["total"],
+                "_wish": wish, "_redacted": redacted}
     raise AiError("The AI could not write a working regex for this column. Try describing the rule in words.")
 
 
@@ -202,7 +207,7 @@ def _history(history):
     for item in (history or [])[-MAX_TURNS:]:
         if not isinstance(item, dict) or item.get("role") not in ("user", "assistant"):
             continue
-        text = str(item.get("text") or "").strip()[:MAX_WISH]
+        text = scrub(str(item.get("text") or "").strip()[:MAX_WISH])[0]
         if item.get("regex"):
             text = f"{text}\nRegex: {str(item['regex'])[:300]}"
         if text:
@@ -214,10 +219,21 @@ def generate(wish, history=None):
     """A checked regex for a format described in words: {pattern, explanation, matching, failing}. pattern is ""
     when the request was not about a format (the explanation then is the reply). Asks again once if the regex does
     not compile."""
-    wish = (wish or "").strip()[:MAX_WISH]
+    original = wish
+    wish, redacted = scrub((wish or "").strip()[:MAX_WISH])
     if not wish:
         raise AiError("Describe the value format you need.")
-    if not settings.LLM_API_KEY:
+    # Known formats and "IDs like C-10001" are answered at once, without the model. Checked on the request as
+    # typed (it is not sent anywhere), since the scrubbed one has its example values blanked out.
+    quick = quick_regex(str(original or "").strip()[:MAX_WISH])
+    if quick is not None:
+        if not quick["pattern"]:
+            return {"pattern": "", "explanation": quick["explanation"], "matching": [], "failing": [],
+                    "_wish": wish, "_redacted": redacted, "_quick": True}
+        matching, failing = examples(compile_rule(quick["pattern"]), quick)
+        return {"pattern": quick["pattern"], "explanation": quick["explanation"], "matching": matching,
+                "failing": failing, "_wish": wish, "_redacted": redacted, "_quick": True}
+    if not settings.LLM_ENABLED:
         raise AiError("The AI helper is not set up yet. Pick a regex from the library meanwhile.")
     messages = [{"role": "system", "content": GENERATE_SYSTEM}, *_history(history), {"role": "user", "content": wish}]
     for _ in range(2):
@@ -226,7 +242,8 @@ def generate(wish, history=None):
         pattern, explanation = str(data.get("pattern") or "").strip(), str(data.get("explanation") or "").strip()
         if not pattern:
             if explanation:
-                return {"pattern": "", "explanation": explanation, "matching": [], "failing": []}
+                return {"pattern": "", "explanation": explanation, "matching": [], "failing": [],
+                        "_wish": wish, "_redacted": redacted}
             messages += [{"role": "assistant", "content": answer},
                          {"role": "user", "content": "Reply again with the JSON described, with a pattern."}]
             continue
@@ -237,5 +254,6 @@ def generate(wish, history=None):
                          {"role": "user", "content": f"That pattern does not work: {exc} Reply again with JSON."}]
             continue
         matching, failing = examples(compiled, data)
-        return {"pattern": pattern, "explanation": explanation, "matching": matching, "failing": failing}
+        return {"pattern": pattern, "explanation": explanation, "matching": matching, "failing": failing,
+                "_wish": wish, "_redacted": redacted}
     raise AiError("The AI could not write a working regex for that. Try describing the format another way.")

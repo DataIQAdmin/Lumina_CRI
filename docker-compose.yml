@@ -22,5 +22,21 @@ services:
       timeout: 3s
       retries: 10
 
+  # Local AI model for Lumina Assistant and the regex helper (optional):
+  #   docker compose --profile ai up -d
+  #   docker compose exec ollama ollama pull qwen2.5:7b
+  # then set LLM_ENABLED=true in .env. Port 11434 is bound to this machine only.
+  ollama:
+    image: ollama/ollama:latest
+    profiles: ["ai"]
+    environment:
+      OLLAMA_CONTEXT_LENGTH: "16384"
+      OLLAMA_NUM_PARALLEL: "4"
+    ports:
+      - "127.0.0.1:11434:11434"
+    volumes:
+      - ollama:/root/.ollama
+
 volumes:
   pgdata:
+  ollama:
