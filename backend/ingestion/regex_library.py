@@ -40,5 +40,11 @@ READY_REGEXES = [
      "hints": ["flag"]},
     {"name": "Numbers only", "group": "Other", "pattern": r"^[0-9]+$", "example": "12345", "bad": ["12-345", "has a dash"],
      "hints": ["number", "no", "code"]},
+    {"name": "Address line", "group": "Contact",
+     "pattern": r"^(?=.*[A-Za-z])[A-Za-z0-9#][A-Za-z0-9 ,./#()'&-]{4,199}$",
+     "example": "Flat 12B, MG Road, Bengaluru", "bad": ["12", "too short, with no letters"],
+     "hints": ["address", "addr", "street", "line"]},
+    {"name": "City or place name", "group": "Contact", "pattern": r"^[A-Za-z][A-Za-z .'-]{1,59}$",
+     "example": "Navi Mumbai", "bad": ["Mumbai 400001", "has digits"], "hints": ["city", "town", "district", "state"]},
     {"name": "Not empty", "group": "Other", "pattern": r"^.+$", "example": "anything", "bad": ["", "empty"], "hints": []},
 ]
