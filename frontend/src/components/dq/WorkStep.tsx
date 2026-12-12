@@ -441,7 +441,7 @@ function SuggestedRules({
             <tr>
               <th aria-label="Apply" />
               <th className="dq-rules-col">Column</th>
-              <th>Holds</th>
+              <th className="dq-rules-holds">Holds</th>
               <th>Suggested rule</th>
               <th className="dq-rules-pass">Fits</th>
               <th className="dq-rules-edit" aria-label="Edit" />
@@ -467,14 +467,17 @@ function SuggestedRules({
                   </td>
                   <td data-label="Holds">{s.label}</td>
                   <td data-label="Suggested rule">
-                    <span className="text-sm">{s.name}</span>
-                    <br />
-                    <code className="dq-pattern">{s.pattern}</code>
-                    {done ? (
-                      <Pill tone="ok">Applied</Pill>
-                    ) : s.current ? (
-                      <Pill tone="warn">Replaces current rule</Pill>
-                    ) : null}
+                    <div className="dq-rule-cell">
+                      <span className="dq-rule-head">
+                        <span className="dq-rule-name">{s.name}</span>
+                        {done ? (
+                          <Pill tone="ok">Applied</Pill>
+                        ) : s.current ? (
+                          <Pill tone="warn">Replaces current rule</Pill>
+                        ) : null}
+                      </span>
+                      <code className="dq-pattern dq-rule-code" title={s.pattern}>{s.pattern}</code>
+                    </div>
                   </td>
                   <td data-label="Fits">
                     {s.filled === 0 ? (
