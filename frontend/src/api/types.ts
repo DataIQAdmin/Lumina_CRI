@@ -1014,3 +1014,13 @@ export interface MatchSettingsInfo {
   updated_at: string | null
   can_edit: boolean
 }
+
+// Where one source stands in setting it up (backend api/setup_views.py): one entry per step.
+export interface SourceSetup {
+  connected: { done: boolean }
+  tables: { done: boolean; count: number }
+  mapped: { done: boolean; tables: number; missing: string[] }
+  rules: { done: boolean; tables: number; of: number }
+  silver: { done: boolean; rows: number }
+  matched: { done: boolean; profiles: number; people: number }
+}

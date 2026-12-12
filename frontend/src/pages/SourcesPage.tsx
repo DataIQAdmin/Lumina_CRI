@@ -9,6 +9,7 @@ import { ConnectorLogo } from '../components/ConnectorLogo'
 import { Dialog } from '../components/Dialog'
 import { Icon } from '../components/Icon'
 import { Loader } from '../components/Loader'
+import { SetupChecklist } from '../components/SetupChecklist'
 import { useToast } from '../components/Toasts'
 import { formatRelative } from '../format'
 import { profileJob } from '../profileJob'
@@ -123,6 +124,7 @@ function SourceDialog({ source, canRead, onClose, onRemoved }: { source: Source;
   const [done, setDone] = useState<RawTable[]>([])
   const [ticked, setTicked] = useState<Set<string>>(new Set())
   const canSetUp = useCan('manage_connectors')
+  const canManage = useCan('manage_sources')
   const toast = useToast()
   // The table whose removal waits for a second click, and the one being removed now.
   const [asking, setAsking] = useState<string | null>(null)
@@ -192,6 +194,7 @@ function SourceDialog({ source, canRead, onClose, onRemoved }: { source: Source;
         </>
       }
     >
+      {canManage && <SetupChecklist code={source.code} reload={done.length} />}
       <div className="sx-kv">
         <div>
           <b>{names ? n(names.length) : '…'}</b>

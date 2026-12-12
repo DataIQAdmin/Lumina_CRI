@@ -20,6 +20,9 @@ KNOWN = [
     (r"\bvoter\b", "Voter ID"),
     (r"\bdriving\b|\blicen[cs]e\b", "Driving licence"),
     (r"\bpin ?code\b|\bpostal\b|\bzip\b", "PIN code (6 digits)"),
+    (r"(?<!mail )\baddress\b|\baddr\b|\bstreet\b", "Address line"),  # not "email address"
+    (r"\bcity\b|\btown\b|\bdistrict\b", "City or place name"),
+    (r"\b(?:person|customer|full|first|last)?\s*name\b", "Person name (letters and spaces)"),
     (r"\buuid\b|\bguid\b", "Long ID (UUID)"),
     (r"(?:mobile|phone).*(?:\+ ?91|country code)|(?:\+ ?91|country code).*(?:mobile|phone)",
      "Mobile number with optional +91"),

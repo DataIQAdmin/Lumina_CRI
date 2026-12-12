@@ -58,6 +58,7 @@ def test_finds_a_customer_reads_the_briefing_and_answers(admin, monkeypatch):
     assert got.status_code == 200, got.json()
     body = got.json()
     assert body.pop("suggestions")[1] == f"KYC status of {person}"  # next questions offered under the answer
+    assert body.pop("source") == "From Lumina's matched customer records."  # where the answer's data came from, shown under it
     assert body == {"answer": f"{person}: nothing to flag.", "people": [person],
                     "context": {"people": [person], "person": person}}  # what a follow-up may refer to
     assert {"find_customer", "get_customer", "get_briefing", "count_customers", "describe_table"} <= set(seen[0]["tools"])
@@ -199,6 +200,17 @@ def test_find_customer_searches_in_the_database(admin):
     assert find_customer(me, "r")["error"]
 
 
+def test_everyday_ways_of_asking_for_a_customer_need_no_model(admin):
+    person = rohan(admin)
+    for question in ("check if we have rohan", "do we have a customer named Rohan?",
+                     "is there a customer called rohan in our records", "can you look up Rohan"):
+        got = admin.post("/api/assistant/chat/", {"question": question}, format="json")
+        assert got.status_code == 200, (question, got.json())
+        assert got.json()["people"] == [person], question
+    from assistant.router import quick_answer  # "is there" without a customer word is not read as a name
+    assert quick_answer(None, "is there anything waiting") is None
+
+
 def test_counts_are_for_breakdown_roles_only(admin, monkeypatch):
     rohan(admin)
     agent = client("agent.counts", group="Contact centre agent")
@@ -256,6 +268,7 @@ def test_answer_streams_with_tool_calls_in_pieces(admin, monkeypatch):
     assert got[0]["text"] == "Preparing the briefing"
     assert "".join(e["text"] for e in got if e["type"] == "delta") == f"{person}: nothing to flag."
     assert got[-1].pop("suggestions")
+    assert got[-1].pop("source") == "From Lumina's matched customer records."  # where the answer's data came from, shown under it
     assert got[-1] == {"type": "done", "people": [person], "context": {"people": [person], "person": person}}
     event = AuditEvent.objects.get(action=AuditEvent.AI_REQUEST)
     assert event.detail["streamed"] and event.detail["tools"] == ["get_briefing"]
