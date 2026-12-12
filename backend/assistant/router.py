@@ -325,6 +325,37 @@ WHICH_SOURCE = re.compile(r"\b(?:which|what)\s+(?:source|system|source system)s?
                           r"(?:the\s+)?(?:more|most|fewer|less|least|highest|lowest)\b", re.I)
 
 
+GREETING = re.compile(r"^(?:hi+|hello+|hey+|hai|hii+|namaste|namaskar|good (?:morning|afternoon|evening)|"
+                      r"hi there|hello there|yo)\b[\s!.,?]*(?:lumi(?: ai)?)?[\s!.,?]*$", re.I)
+THANKS = re.compile(r"^(?:thanks?(?: you)?|thank u|thx|ty|ok(?:ay)?(?: thanks?)?|great|nice|cool|got it|super)"
+                    r"[\s!.,]*(?:lumi(?: ai)?)?[\s!.,]*$", re.I)
+HELP = re.compile(r"^(?:help|what can you do|what do you do|who are you|what are you|how can you help(?: me)?|"
+                  r"what can i ask(?: you)?|what (?:questions|things) can i ask(?: you)?|how do i use (?:you|this))"
+                  r"[\s?!.]*$", re.I)
+SAMPLES = ["How many customers are there?", "Customers in Pune", "What looks wrong in our data?",
+           "Find people with dual accounts"]
+
+
+def small_talk(question):
+    """A quick reply to a greeting, a thank-you or "what can you do?", or None."""
+    text = " ".join(str(question or "").split())
+    if GREETING.match(text):
+        answer = ("Hi! I'm Lumi AI. Ask me about this bank's customers: how many there are, who is in a city, "
+                  "one customer's details, or what looks wrong in the data.")
+    elif THANKS.match(text):
+        answer = "You're welcome. Ask me anything else about your customers."
+    elif HELP.match(text):
+        answer = ("I'm Lumi AI. I answer questions about this bank's customers from Lumina's own data, for example:\n"
+                  "- Counts: \"How many customers are there?\", \"Customers by source\"\n"
+                  "- Places and conditions: \"Customers in Pune\", \"Female customers with overdue KYC\"\n"
+                  "- One customer: \"Show details of AXC1004699\", \"Find Sneha Verma\"\n"
+                  "- Data problems: \"What looks wrong in our data?\", \"Find people with dual accounts\"\n"
+                  "Then follow up: \"show more\", \"the first one\", \"which of them are female?\"")
+    else:
+        return None
+    return {"answer": answer, "tools": [], "people": [], "quick": True, "suggestions": list(SAMPLES)}
+
+
 def quick_answer(user, question, context=None):
     """{answer, tools, people, quick: True, context} for a recognised question (or a follow-up to the last answer,
     see followup.py), else None. context is what the next question may refer to."""
@@ -333,7 +364,9 @@ def quick_answer(user, question, context=None):
 
     question = to_english(question)  # Hindi and Telugu question words, in either script
 
-    got = follow_up(user, question, context) if context else None
+    got = small_talk(question)  # "hi", "thanks", "what can you do": no data and no model needed
+    if got is None and context:
+        got = follow_up(user, question, context)
     if got is None:
         from .followup import insight_answer
 

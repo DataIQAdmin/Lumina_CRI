@@ -641,3 +641,12 @@ def test_which_source_has_more_is_quick():
     assert WHICH_SOURCE.search("Which source system has more customers, and by how much?")
     assert WHICH_SOURCE.search("what system has the most customers")
     assert not WHICH_SOURCE.search("which customers have more than one account")
+
+
+def test_small_talk_needs_no_model():
+    from assistant.router import small_talk
+
+    for q in ("hi", "Hello!", "hey Lumi", "good morning", "thanks", "thank you", "what can you do?", "help"):
+        assert small_talk(q) and small_talk(q)["quick"], q
+    for q in ("hi, how many customers in Pune?", "customers in Pune", "history of AXC1004699"):
+        assert small_talk(q) is None, q
