@@ -342,6 +342,22 @@ def quick_answer(user, question, context=None):
         got = column_answer(user, question)  # any column the sources sent: "customers with AML status ..."
     if got is None:
         got = from_conditions(user, question)
+    return _finish(got, question)
+
+
+def spot_answer(user, question, context=None):
+    """For when the AI model is off: a question in any wording that names one customer (spot.py), answered like a
+    quick answer, else None."""
+    from .language import to_english
+    from .spot import spot
+
+    question = to_english(question)
+    return _finish(spot(user, question), question)
+
+
+def _finish(got, question):
+    """Adds what every quick answer carries: the context a follow-up may refer to, the source line, next
+    questions and a chart."""
     if got is not None and "context" not in got:
         people = got.get("people") or []
         got["context"] = {"people": people[:10], **({"person": people[0]} if len(people) == 1 else {})}

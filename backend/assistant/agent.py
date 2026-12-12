@@ -19,7 +19,7 @@ from ai.guard import OutsideNetwork
 from . import tools as toolbox
 from .followup import context_note, suggestions
 from .prompts import system_prompt
-from .router import quick_answer
+from .router import quick_answer, spot_answer
 
 log = logging.getLogger(__name__)
 
@@ -114,6 +114,8 @@ def events(user, question, history=None, org="", stream=True, context=None):
     if not question:
         raise AssistantError("Type a question.")
     quick = quick_answer(user, question, context)  # common questions and follow-ups: straight from the data
+    if quick is None and not settings.LLM_ENABLED:
+        quick = spot_answer(user, question, context)  # no model: any wording that names one customer
     if quick is not None:
         yield {"type": "delta", "text": quick["answer"]}
         yield {"type": "done", **quick}

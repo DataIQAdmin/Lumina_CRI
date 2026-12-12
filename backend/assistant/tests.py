@@ -59,6 +59,7 @@ def test_finds_a_customer_reads_the_briefing_and_answers(admin, monkeypatch):
     body = got.json()
     assert body.pop("suggestions")[1] == f"KYC status of {person}"  # next questions offered under the answer
     assert body.pop("source") == "From Lumina's matched customer records."  # where the answer's data came from, shown under it
+    assert isinstance(body.pop("event"), int)  # the audit event a thumbs up or down refers to
     assert body == {"answer": f"{person}: nothing to flag.", "people": [person],
                     "context": {"people": [person], "person": person}}  # what a follow-up may refer to
     assert {"find_customer", "get_customer", "get_briefing", "count_customers", "describe_table"} <= set(seen[0]["tools"])
@@ -211,6 +212,21 @@ def test_everyday_ways_of_asking_for_a_customer_need_no_model(admin):
     assert quick_answer(None, "is there anything waiting") is None
 
 
+def test_any_wording_that_names_a_customer_needs_no_model(admin, settings):
+    person = rohan(admin)
+    settings.LLM_ENABLED = False  # only with the model off: when it is on, it reads any wording itself
+    for question, says in (("fetch the details of rohan kumar", "Rohan"), ("pull up rohan pls", "Rohan"),
+                           ("rohan kumar kyc?", "KYC"), ("whats the trust of rohan", "trust"),
+                           (f"need {person} info asap", "Rohan")):
+        got = admin.post("/api/assistant/chat/", {"question": question}, format="json")
+        assert got.status_code == 200, (question, got.json())
+        assert got.json()["people"] == [person] and says.lower() in got.json()["answer"].lower(), question
+    from assistant.spot import _candidates, spot
+    assert _candidates("fetch the details of meera rao") == ["meera rao", "meera", "rao"]
+    assert spot(None, "why is rohan unhappy") is None  # reasoning is left to the AI model
+    assert spot(None, "fetch the details please") is None  # no name in it
+
+
 def test_counts_are_for_breakdown_roles_only(admin, monkeypatch):
     rohan(admin)
     agent = client("agent.counts", group="Contact centre agent")
@@ -269,6 +285,7 @@ def test_answer_streams_with_tool_calls_in_pieces(admin, monkeypatch):
     assert "".join(e["text"] for e in got if e["type"] == "delta") == f"{person}: nothing to flag."
     assert got[-1].pop("suggestions")
     assert got[-1].pop("source") == "From Lumina's matched customer records."  # where the answer's data came from, shown under it
+    assert isinstance(got[-1].pop("event"), int)  # the audit event a thumbs up or down refers to
     assert got[-1] == {"type": "done", "people": [person], "context": {"people": [person], "person": person}}
     event = AuditEvent.objects.get(action=AuditEvent.AI_REQUEST)
     assert event.detail["streamed"] and event.detail["tools"] == ["get_briefing"]
@@ -289,7 +306,7 @@ def test_quick_answers_and_errors_stream_too(admin, settings, monkeypatch):
     got = read_stream(admin.post("/api/assistant/stream/", {"question": f"trust score of {person}"}, format="json"))
     assert [e["type"] for e in got] == ["delta", "done"] and "trust score" in got[0]["text"]
     settings.LLM_ENABLED = False
-    got = read_stream(admin.post("/api/assistant/stream/", {"question": "look into rohan"}, format="json"))
+    got = read_stream(admin.post("/api/assistant/stream/", {"question": "look into the weather"}, format="json"))
     assert got == [{"type": "error", "detail": got[0]["detail"]}] and "not set up" in got[0]["detail"]
 
 

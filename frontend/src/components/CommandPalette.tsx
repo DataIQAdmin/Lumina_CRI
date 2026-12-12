@@ -28,6 +28,7 @@ const PAGES: Item[] = [
   { label: 'Rules', hint: 'Studio · Data', to: '/studio/data/rules', needs: ['manage_users'], words: 'regex validation' },
   { label: 'Silver layer', hint: 'Studio · Data', to: '/studio/data/silver', needs: ['manage_users'], words: 'clean rows held back' },
   { label: 'Regex library', hint: 'Studio · Data', to: '/studio/data/regex', needs: ['manage_users'], words: 'patterns' },
+  { label: 'AI governance', hint: 'Studio', to: '/studio/ai-governance', needs: ['view_audit'], words: 'ai usage questions ratings compliance' },
   { label: 'Settings', hint: 'Studio', to: '/studio/settings', needs: ['manage_users'], words: 'matching trust score source order' },
   { label: 'Audit log', hint: 'Studio', to: '/studio/audit', needs: ['manage_users'], words: 'history events' },
   { label: 'New connector', hint: 'Studio · Data', to: '/connectors/new', needs: ['manage_connectors'], words: 'add source' },

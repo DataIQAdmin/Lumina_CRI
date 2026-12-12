@@ -56,6 +56,8 @@ import type {
   ReviewQueue,
   QualitySummary,
   SourceSetup,
+  GovernanceRow,
+  GovernanceSummary,
 } from './types'
 import { ORG_BASE } from '../organization'
 
@@ -331,7 +333,7 @@ export const api = {
   // with the customer IDs it was about. Lines of JSON (application/x-ndjson) from /assistant/stream/.
   assistantStream: async (question: string, history: { role: 'user' | 'assistant'; text: string }[],
     onEvent: (event: AssistantStreamEvent) => void, signal?: AbortSignal,
-    context?: AssistantContext): Promise<{ people: string[]; context?: AssistantContext; suggestions?: string[]; chart?: AssistantChart; source?: string }> => {
+    context?: AssistantContext): Promise<{ people: string[]; context?: AssistantContext; suggestions?: string[]; chart?: AssistantChart; source?: string; event?: number }> => {
     const response = await fetch(`${ORG_BASE}/api/assistant/stream/`, {
       method: 'POST',
       credentials: 'same-origin',
@@ -360,7 +362,7 @@ export const api = {
         if (!line.trim()) continue
         const event = JSON.parse(line) as AssistantStreamEvent
         if (event.type === 'error') throw new ApiError(400, event.detail ?? 'The assistant did not answer.')
-        if (event.type === 'done') return { people: event.people ?? [], context: event.context, suggestions: event.suggestions, chart: event.chart, source: event.source }
+        if (event.type === 'done') return { people: event.people ?? [], context: event.context, suggestions: event.suggestions, chart: event.chart, source: event.source, event: event.event }
         onEvent(event)
       }
       if (done) throw new ApiError(0, 'The answer was cut off. Please try again.')
@@ -372,6 +374,19 @@ export const api = {
   regexDelete: (id: number) => request<void>('DELETE', `/regex/library/${id}/`),
   regexTest: (code: string, table: string, pattern: string) =>
     post<{ columns: { column: string; matched: number; filled: number }[] }>('/regex/test/', { code, table, pattern }),
+  // A thumbs up or down on one AI answer (event: the id the answer came back with).
+  assistantFeedback: (event: number, rating: 'up' | 'down', note = '') =>
+    post<{ event: number; rating: string }>('/assistant/feedback/', { event, rating, note }),
+  governance: (days: number) => get<GovernanceSummary>(`/governance/?days=${days}`),
+  governanceLog: (params: { days: number; page: number; user?: string; feature?: string; outcome?: string }) =>
+    get<{ total: number; page: number; pages: number; results: GovernanceRow[] }>(
+      `/governance/log/?${new URLSearchParams(Object.entries(params).filter(([, v]) => v !== undefined && v !== '').map(([k, v]) => [k, String(v)]))}`,
+    ),
+  governanceCsv: async (days: number): Promise<Blob> => {
+    const response = await fetchWhileWaking(`${ORG_BASE}/api/governance/log/?days=${days}&export=csv`, { credentials: 'same-origin' })
+    if (!response.ok) throw new ApiError(response.status, `Export failed (${response.status})`)
+    return response.blob()
+  },
   sourceSetup: (code: string) => get<SourceSetup>(`/setup/${code}/`),
   silverTables: (code: string) => get<{ code: string; name: string; tables: SilverTable[] }>(`/silver/${code}/`),
   rawRows: (code: string, table: string, page: number) =>

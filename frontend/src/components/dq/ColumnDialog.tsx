@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 
 import { api } from '../../api/client'
-import type { ColumnCounts, CountProof } from '../../api/types'
+import type { ColumnCounts, ColumnStats, CountProof } from '../../api/types'
 import { Dialog } from '../Dialog'
 import { Icon } from '../Icon'
 import { Loader } from '../Loader'
@@ -115,6 +115,7 @@ export function ColumnDialog({
           <span className="muted">Free text: values of any length.</span>
         )}
       </div>
+      <Stats stats={c.stats} />
       {all !== null ? (
         <Proof code={code} table={table} column={c.name} label={all.label} value={all.value} onClose={() => setAll(null)} />
       ) : (
@@ -273,6 +274,63 @@ function Proof({ code, table, column, label, value, onClose }: { code: string; t
           </table>
           <Pager page={page} pages={pages} onPage={setPage} text={`${n(data.count)} rows`} />
         </>
+      )}
+    </div>
+  )
+}
+
+// Column statistics: types, distinct and repeated shares, patterns, lengths, and for numbers and dates the range.
+function Stats({ stats: s }: { stats?: ColumnStats }) {
+  if (!s) {
+    return (
+      <div className="lx-stack">
+        <span className="lx-cap">Statistics</span>
+        <span className="muted text-sm">Check this table again on Sources to see its statistics.</span>
+      </div>
+    )
+  }
+  const num = (v: number | string | null) => (v === null ? '—' : typeof v === 'number' ? v.toLocaleString('en-IN') : v)
+  const rows: [string, string][] = [
+    ['Inferred type', s.type],
+    ['Type in the source', s.documented_type ?? 'Not reported'],
+    ['Empty (null)', `${n(s.null)} · ${s.null_pct}%`],
+    ['Distinct', `${n(s.distinct)} · ${s.distinct_pct}%`],
+    ['Repeated (non-distinct)', `${n(s.non_distinct)} · ${s.non_distinct_pct}%`],
+    ['Patterns', `${n(s.pattern_count)} · top one ${s.top_pattern_pct}%`],
+    ['Min length', s.min_length === null ? '—' : `${s.min_length} characters`],
+    ['Max length', s.max_length === null ? '—' : `${s.max_length} characters`],
+  ]
+  const numeric = s.type === 'Integer' || s.type === 'Decimal'
+  if (s.min !== null) rows.push(['Smallest', num(s.min)], ['Largest', num(s.max)])
+  else if (numeric || s.type === 'Date') rows.push(['Smallest / largest', 'Hidden: values could identify a person'])
+  if (s.mean !== null) {
+    rows.push(['Sum', num(s.sum)], ['Average', num(s.mean)], ['Standard deviation', num(s.stdev)])
+    if (s.outliers) rows.push(['Outliers', `${n(s.outliers.count)} outside ${num(s.outliers.low)} to ${num(s.outliers.high)}`])
+  }
+  return (
+    <div className="lx-stack">
+      <span className="lx-cap">Statistics</span>
+      <dl className="dq-stats">
+        {rows.map(([k, v]) => (
+          <div key={k}>
+            <dt>{k}</dt>
+            <dd>{v}</dd>
+          </div>
+        ))}
+      </dl>
+      {s.patterns.length > 0 && (
+        <dl className="dq-stats">
+          {s.patterns.map((p) => (
+            <div key={p.pattern}>
+              <dt>
+                <code>{p.pattern}</code>
+              </dt>
+              <dd>
+                {n(p.count)} · {p.pct}%
+              </dd>
+            </div>
+          ))}
+        </dl>
       )}
     </div>
   )

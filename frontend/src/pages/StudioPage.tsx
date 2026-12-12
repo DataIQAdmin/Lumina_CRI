@@ -3,6 +3,7 @@ import { NavLink, Navigate, Route, Routes } from 'react-router-dom'
 import { Icon, type IconName } from '../components/Icon'
 import { PageHeader } from '../components/ui'
 import { AuditPage } from './AuditPage'
+import { GovernancePage } from './GovernancePage'
 import { SettingsPage } from './SettingsPage'
 import { DataSection } from './studio/DataSection'
 import { TenantSection } from './studio/TenantSection'
@@ -14,6 +15,7 @@ const SECTIONS: { to: string; label: string; icon: IconName }[] = [
   { to: '/studio/data', label: 'Data', icon: 'connectors' },
   { to: '/studio/settings', label: 'Settings', icon: 'gear' },
   { to: '/studio/audit', label: 'Audit log', icon: 'audit' },
+  { to: '/studio/ai-governance', label: 'AI governance', icon: 'shield' },
 ]
 
 export function StudioPage() {
@@ -33,6 +35,7 @@ export function StudioPage() {
         <Route path="data/*" element={<DataSection />} />
         <Route path="settings" element={<div className="studio-section"><SettingsPage /></div>} />
         <Route path="audit" element={<div className="studio-section"><AuditPage /></div>} />
+        <Route path="ai-governance" element={<div className="studio-section"><GovernancePage /></div>} />
         <Route path="*" element={<Navigate to="/studio/tenant" replace />} />
       </Routes>
     </>

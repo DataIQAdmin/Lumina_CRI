@@ -76,6 +76,10 @@ class BaseAdapter:
     def fetch(self, obj, columns, limit):
         raise NotImplementedError
 
+    def column_types(self, obj):
+        """{column: the system's own data type}, e.g. {"DateOfBirth": "date"}. {} when the system has no schema."""
+        return {}
+
 
 # ---------- PostgreSQL ----------
 
@@ -130,6 +134,16 @@ class PostgresAdapter(BaseAdapter):
         if not rows:
             raise ConnectorError(f"No table {obj}, or no permission to read it.")
         return [r[0] for r in rows]
+
+    def column_types(self, obj):
+        schema, table = self._split(obj)
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT column_name, data_type FROM information_schema.columns WHERE table_schema = %s "
+                "AND table_name = %s",
+                [schema, table],
+            ).fetchall()
+        return {name: kind for name, kind in rows}
 
     def fetch(self, obj, columns, limit):
         from psycopg import sql
@@ -208,6 +222,19 @@ class MySQLAdapter(BaseAdapter):
         if not columns:
             raise ConnectorError(f"No table {obj}, or no permission to read it.")
         return columns
+
+    def column_types(self, obj):
+        conn = self._connect()
+        try:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT column_name AS c, column_type AS t FROM information_schema.columns "
+                    "WHERE table_schema = DATABASE() AND table_name = %s",
+                    [obj],
+                )
+                return {r["c"]: r["t"] for r in cur.fetchall()}
+        finally:
+            conn.close()
 
     def fetch(self, obj, columns, limit):
         _checked(columns, self.list_columns(obj))

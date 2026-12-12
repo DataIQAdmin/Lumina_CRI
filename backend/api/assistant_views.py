@@ -2,6 +2,7 @@
 
 import json
 import threading
+import time
 import logging
 
 from django.conf import settings
@@ -48,18 +49,20 @@ def chat(request):
     history = request.data.get("history")
     org = getattr(getattr(request, "tenant", None), "name", "")
     cleaned, redacted = scrub(question.strip()[:500])
+    started = time.monotonic()
     try:
         out = answer(request.user, question, history if isinstance(history, list) else None, org=org,
                      context=_context(request))
     except AssistantError as exc:
         record(request, AuditEvent.AI_REQUEST, target="assistant", feature="assistant", model=settings.LLM_MODEL,
-               question=cleaned, redacted=redacted, outcome="error", error=str(exc)[:300])
+               question=cleaned, redacted=redacted, outcome="error", error=str(exc)[:300], ms=_ms(started))
         return Response({"detail": str(exc)}, status=400)  # not 503: the screen reads 502-504 as "waking up"
-    record(request, AuditEvent.AI_REQUEST, target=(",".join(out["people"]) or "assistant")[:100],
-           feature="assistant", model="none (quick answer)" if out.get("quick") else settings.LLM_MODEL,
-           question=cleaned, redacted=redacted, tools=out["tools"],
-           people=out["people"], outcome="ok")
+    event = record(request, AuditEvent.AI_REQUEST, target=(",".join(out["people"]) or "assistant")[:100],
+                   feature="assistant", model="none (quick answer)" if out.get("quick") else settings.LLM_MODEL,
+                   question=cleaned, redacted=redacted, tools=out["tools"],
+                   people=out["people"], outcome="ok", ms=_ms(started))
     return Response({"answer": out["answer"], "people": out["people"], "context": out.get("context") or {},
+                     "event": event.id,  # the screen sends it back with a thumbs up or down
                      **{k: out[k] for k in ("suggestions", "chart", "source") if out.get(k)}})
 
 
@@ -75,6 +78,7 @@ def chat_stream(request):
     history = history if isinstance(history, list) else None
     org = getattr(getattr(request, "tenant", None), "name", "")
     cleaned, redacted = scrub(question.strip()[:500])
+    started = time.monotonic()
 
     def lines():
         def line(event):
@@ -85,15 +89,18 @@ def chat_stream(request):
                 if event["type"] != "done":
                     yield line(event)
                     continue
-                record(request, AuditEvent.AI_REQUEST, target=(",".join(event["people"]) or "assistant")[:100],
-                       feature="assistant", model="none (quick answer)" if event.get("quick") else settings.LLM_MODEL,
-                       question=cleaned, redacted=redacted, tools=event["tools"], people=event["people"],
-                       outcome="ok", streamed=True)
+                saved = record(request, AuditEvent.AI_REQUEST, target=(",".join(event["people"]) or "assistant")[:100],
+                               feature="assistant",
+                               model="none (quick answer)" if event.get("quick") else settings.LLM_MODEL,
+                               question=cleaned, redacted=redacted, tools=event["tools"], people=event["people"],
+                               outcome="ok", streamed=True, ms=_ms(started))
                 yield line({"type": "done", "people": event["people"], "context": event.get("context") or {},
+                            "event": saved.id,
                             **{k: event[k] for k in ("suggestions", "chart", "source") if event.get(k)}})
         except AssistantError as exc:
             record(request, AuditEvent.AI_REQUEST, target="assistant", feature="assistant", model=settings.LLM_MODEL,
-                   question=cleaned, redacted=redacted, outcome="error", error=str(exc)[:300], streamed=True)
+                   question=cleaned, redacted=redacted, outcome="error", error=str(exc)[:300], streamed=True,
+                   ms=_ms(started))
             yield line({"type": "error", "detail": str(exc)})
         except Exception:  # the response has started: report the failure in the stream, not as a 500
             log.exception("Assistant stream failed")
@@ -103,6 +110,35 @@ def chat_stream(request):
     response["Cache-Control"] = "no-cache"
     response["X-Accel-Buffering"] = "no"  # tell nginx-style proxies not to hold the answer back
     return response
+
+
+def _ms(started):
+    return round((time.monotonic() - started) * 1000)
+
+
+RATINGS = ("up", "down")
+
+
+@api_view(["POST"])
+@permission_classes([HasRole])
+def feedback(request):
+    """POST /api/assistant/feedback/  {event, rating: "up" | "down", note?}  A thumbs up or down on one AI answer.
+    Only the person who asked can rate it; rating again replaces the earlier rating (the newest one counts).
+    Saved as its own audit event, since audit events are never edited."""
+    try:
+        event_id = int(request.data.get("event"))
+    except (TypeError, ValueError):
+        return Response({"detail": "Say which answer you are rating."}, status=400)
+    rating = str(request.data.get("rating") or "")
+    if rating not in RATINGS:
+        return Response({"detail": "Rate the answer up or down."}, status=400)
+    asked = AuditEvent.objects.filter(id=event_id, action=AuditEvent.AI_REQUEST, actor=request.user).first()
+    if asked is None:
+        return Response({"detail": "No such answer of yours."}, status=404)
+    note, _ = scrub(str(request.data.get("note") or "").strip()[:300])  # identity numbers masked, as in questions
+    record(request, AuditEvent.AI_FEEDBACK, target=f"ai_request {asked.id}", event=asked.id, rating=rating,
+           note=note, feature=asked.detail.get("feature", ""))
+    return Response({"event": asked.id, "rating": rating})
 
 
 @api_view(["POST"])
