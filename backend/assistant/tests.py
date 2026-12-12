@@ -200,6 +200,17 @@ def test_find_customer_searches_in_the_database(admin):
     assert find_customer(me, "r")["error"]
 
 
+def test_everyday_ways_of_asking_for_a_customer_need_no_model(admin):
+    person = rohan(admin)
+    for question in ("check if we have rohan", "do we have a customer named Rohan?",
+                     "is there a customer called rohan in our records", "can you look up Rohan"):
+        got = admin.post("/api/assistant/chat/", {"question": question}, format="json")
+        assert got.status_code == 200, (question, got.json())
+        assert got.json()["people"] == [person], question
+    from assistant.router import quick_answer  # "is there" without a customer word is not read as a name
+    assert quick_answer(None, "is there anything waiting") is None
+
+
 def test_counts_are_for_breakdown_roles_only(admin, monkeypatch):
     rohan(admin)
     agent = client("agent.counts", group="Contact centre agent")

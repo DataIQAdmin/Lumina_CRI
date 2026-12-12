@@ -50,8 +50,18 @@ PATTERNS = [
     ("per", re.compile(r"^(?:how many )?(?:customers|people|clients)(?: are there| do we have| come| are)?\s+(?:per|by|"
                        r"in each|for each|from each|across|from every|in every)\s+(?P<group>state|city|source system|source|system|kyc status|kyc|trust band|band|gender|age(?: band)?|"
                        r"country|residency)[?.!]*$", re.I)),
-    ("find", re.compile(rf"^(?:find|search|search for|look up|lookup)(?: customer| customers| for)?\s+{_WHO}[?.!]*$",
-                        re.I)),
+    # "find Priya", and the everyday ways of asking whether a customer exists: "check if we have Aarav Gupta",
+    # "do we have a customer named Priya?", "is there a customer called Rohan in our records".
+    ("find", re.compile(
+        r"^(?:please |can you |could you )?(?:"
+        r"(?:(?:find|search|search for|look up|lookup|check for|check)"
+        r"(?: if| whether)?(?: we have| we've got| there is| there's| there are| lumina has)?|"
+        r"do we have|do you have|have we got|does lumina have)"
+        r"(?: a| an| any)?(?: customer| customers| client| clients| person| people)?(?: named| called| by the name(?: of)?| for)?"
+        # "is there" and "any" only with a customer word, so "is there anything waiting" is not read as a name
+        r"|(?:is there|are there|any)(?: a| an| any)? (?:customer|customers|client|clients|person|people)"
+        r"(?: named| called| by the name(?: of)?)?"
+        rf")\s+{_WHO}(?: in (?:lumina|the system|our (?:system|records|data|database)))?[?.!]*$", re.I)),
     ("open_work", re.compile(r"^(?:what is |what's )?(?:waiting|pending|open work|pending work)[?.!]*$", re.I)),
     ("quality", re.compile(r"^(?:show )?(?:the )?data quality(?: summary)?[?.!]*$", re.I)),
 ]
