@@ -20,6 +20,8 @@ type Message = {
   chart?: AssistantChart // bars for a breakdown answer
   source?: string // where the customer data came from
   question?: string // what was asked
+  event?: number // its audit event, for a thumbs up or down
+  rating?: 'up' | 'down' // how the person rated it
   error?: boolean
 }
 
@@ -172,6 +174,19 @@ export function GeniePanel({ open, onClose }: { open: boolean; onClose: () => vo
     bottom.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
   }, [messages, busy, live])
 
+  // A thumbs up or down on one answer: saved for AI governance, and remembered on the message so it shows as chosen.
+  const rate = async (message: Message, rating: 'up' | 'down') => {
+    if (!message.event || message.rating === rating) return
+    try {
+      await api.assistantFeedback(message.event, rating)
+      setConversations((old) => old.map((chat) => chat.id !== activeChat ? chat : {
+        ...chat, messages: chat.messages.map((m) => (m.id === message.id ? { ...m, rating } : m)),
+      }))
+    } catch {
+      // Rating is optional: a failure changes nothing on screen.
+    }
+  }
+
   const add = (message: Omit<Message, 'id'>) => {
     const nextMessage = { ...message, id: `${Date.now()}-${Math.random()}` }
     setConversations((old) => {
@@ -214,12 +229,12 @@ export function GeniePanel({ open, onClose }: { open: boolean; onClose: () => vo
         // The answer appears as the model writes it; tool look-ups show as a status line meanwhile.
         // The last answer's context lets "which of them…" or "the first one" continue the conversation.
         const last = [...messages].reverse().find((message) => message.role === 'assistant' && message.context)
-        const { people, context, suggestions, chart, source } = await api.assistantStream(text, history, (event) => {
+        const { people, context, suggestions, chart, source, event } = await api.assistantStream(text, history, (event) => {
           if (event.type === 'delta') written += event.text ?? ''
           if (event.type === 'reset') written = ''
           setLive({ text: written, status: event.type === 'status' ? event.text ?? '' : '' })
         }, stop.signal, last?.context)
-        add({ role: 'assistant', text: written.trim() || 'I could not find an answer.', people, context, suggestions, chart, source, question: text })
+        add({ role: 'assistant', text: written.trim() || 'I could not find an answer.', people, context, suggestions, chart, source, question: text, event })
       } catch (error) {
         if (stop.signal.aborted) add({ role: 'assistant', text: written.trim() ? `${written.trim()} … (stopped)` : 'Stopped.' })
         else add({ role: 'assistant', text: (error as Error).message, error: true })
@@ -313,6 +328,11 @@ export function GeniePanel({ open, onClose }: { open: boolean; onClose: () => vo
               {message.people.length > 12 && <span className="genie-chip" title="Every customer is listed in the answer">+{message.people.length - 12} more</span>}
             </div>}
             {message.source && <p className="genie-source">{message.source}</p>}
+            {message.role === 'assistant' && message.event && !message.error && <div className="genie-rate" role="group" aria-label="Rate this answer">
+              <button type="button" className={message.rating === 'up' ? 'is-on' : undefined} aria-pressed={message.rating === 'up'} title="Good answer" onClick={() => void rate(message, 'up')}>👍</button>
+              <button type="button" className={message.rating === 'down' ? 'is-on' : undefined} aria-pressed={message.rating === 'down'} title="Wrong or unhelpful" onClick={() => void rate(message, 'down')}>👎</button>
+              {message.rating && <span className="muted">Thanks, noted.</span>}
+            </div>}
             {message.role === 'assistant' && message.question && !message.error && !!message.suggestions?.length && <div className="genie-after">
               {!!message.suggestions?.length && message.id === messages[messages.length - 1]?.id && !busy && <div className="genie-suggestions" aria-label="Ask next">
                 {message.suggestions.map((s) => <button type="button" key={s} className="genie-chip" onClick={() => void send(undefined, s)}>{s}</button>)}

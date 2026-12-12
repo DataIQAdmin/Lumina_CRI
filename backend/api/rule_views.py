@@ -7,6 +7,7 @@ also need view_pii.
 """
 
 import hashlib
+import time
 from collections import Counter
 
 from django.conf import settings
@@ -138,6 +139,7 @@ def remove(request, code):
 @permission_classes(RULES)
 @throttle_classes([AiThrottle])
 def suggest(request, code):
+    request._ai_started = time.monotonic()  # for the answer time in the audit event
     """POST /api/rules/<code>/suggest/  {table, column, wish?}  Ask the AI helper for a regex. It comes back already
     checked and tested on the column; nothing is applied. Only value shapes are sent to the AI, never values."""
     name, column, _ = _column_from(request)
@@ -160,6 +162,7 @@ def suggest(request, code):
 @permission_classes(RULES)
 @throttle_classes([AiThrottle])
 def generate(request):
+    request._ai_started = time.monotonic()  # for the answer time in the audit event
     """POST /api/regex/generate/  {wish, history?}  Lumina AI chat: a regex for any format described in words, with
     no table or column picked. It comes back compiled and with checked made-up examples; nothing is applied and no
     data is sent to the AI. history: the earlier chat turns [{role, text, regex?}] so a follow-up can refine it."""
@@ -182,7 +185,8 @@ def _audit_ai(request, feature, target, answer=None, error="", **detail):
     record(request, AuditEvent.AI_REQUEST, target=target, feature=feature,
            model="none (regex library)" if quick else settings.LLM_MODEL,
            wish=wish[:500], redacted=redacted, pattern=answer.get("pattern", "")[:300],
-           outcome="error" if error else "ok", error=error[:300], **detail)
+           outcome="error" if error else "ok", error=error[:300],
+           ms=round((time.monotonic() - getattr(request, "_ai_started", time.monotonic())) * 1000), **detail)
 
 
 @api_view(["POST"])

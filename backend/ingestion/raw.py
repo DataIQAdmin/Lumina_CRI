@@ -119,17 +119,27 @@ def read_table(source, name):
     cap = settings.CONNECTOR_MAX_ROWS
     columns, rows = _fetch(source, name, cap + 1)  # one extra row tells whether the table is bigger than the cap
     complete = len(rows) <= cap
-    return save_table(source, name, columns, rows[:cap], complete)
+    return save_table(source, name, columns, rows[:cap], complete, types=_types(source, name))
 
 
-def save_table(source, name, columns, rows, complete=True, identity_columns=()):
+def _types(source, name):
+    """The system's own type of each column, when its connector can say; {} otherwise (CSV, APIs, MongoDB)."""
+    if source.connector_type == "file_upload":
+        return {}
+    try:
+        return adapter_for(source).column_types(name)
+    except ConnectorError:
+        return {}
+
+
+def save_table(source, name, columns, rows, complete=True, identity_columns=(), types=None):
     """Profile rows (lists in column order) and store them as one raw table, replacing what it held before.
     identity_columns: columns the connector knows hold identity numbers, besides those their names give away."""
     from .bronze import profile_table
 
     sensitive = [c for c in columns if is_identity(c) or c in identity_columns]
     identity = set(sensitive)
-    profile = profile_table(columns, [[_value(v) for v in row] for row in rows])  # counts need the real values
+    profile = profile_table(columns, [[_value(v) for v in row] for row in rows], types)  # counts need the real values
     safe = [protect(columns, row, identity) for row in rows]  # (values, protected) per row
     with transaction.atomic():
         table, _ = RawTable.objects.update_or_create(

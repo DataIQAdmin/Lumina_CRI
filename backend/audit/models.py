@@ -34,6 +34,7 @@ class AuditEvent(models.Model):
     INTERACTION_CLOSED = "interaction_closed"
     CONNECTOR_DELETED = "connector_deleted"
     AI_REQUEST = "ai_request"
+    AI_FEEDBACK = "ai_feedback"
 
     ACTION_CHOICES = [
         (LOGIN, "Signed in"),
@@ -62,6 +63,7 @@ class AuditEvent(models.Model):
         (INTERACTION_CLOSED, "Closed a complaint or follow-up"),
         (CONNECTOR_DELETED, "Deleted a connector"),
         (AI_REQUEST, "Asked the AI helper"),
+        (AI_FEEDBACK, "Rated an AI answer"),
     ]
 
     at = models.DateTimeField(auto_now_add=True, db_index=True)

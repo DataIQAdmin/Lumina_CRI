@@ -2,7 +2,7 @@ from django.urls import include, path
 from rest_framework.routers import DefaultRouter
 
 from . import (admin_views, assistant_views, connector_views, home_views, ingest_views, interaction_views, mapping_views,
-               match_views, profiling_views, raw_views, rule_views, setup_views, studio_views, views)
+               governance_views, match_views, profiling_views, raw_views, rule_views, setup_views, studio_views, views)
 
 router = DefaultRouter()
 router.register("sources", views.SourceViewSet, basename="source")
@@ -57,6 +57,9 @@ urlpatterns = [
     path("assistant/stream/", assistant_views.chat_stream),
     path("assistant/warm/", assistant_views.warm_up),
     path("assistant/status/", assistant_views.status, name="assistant-status"),
+    path("assistant/feedback/", assistant_views.feedback),
+    path("governance/", governance_views.summary),
+    path("governance/log/", governance_views.log),
     path("regex/library/", rule_views.library),
     path("regex/library/<int:pk>/", rule_views.library_item),
     path("regex/test/", rule_views.test),

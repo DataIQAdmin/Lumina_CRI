@@ -614,6 +614,31 @@ export interface ColumnCounts {
   unique: number
   counts: { label: string; count: number }[]
   values?: { label: string; count: number }[] // absent on tables profiled before value counts existed
+  stats?: ColumnStats // absent on tables profiled before column statistics existed
+}
+
+// Column statistics from profiling. min, max and the number figures are null for values that could show one
+// person (identity numbers, phone-like and ID columns, emails, free text, small tables).
+export interface ColumnStats {
+  type: 'Integer' | 'Decimal' | 'Date' | 'Boolean' | 'Email' | 'Text' | 'Empty'
+  documented_type: string | null
+  null: number
+  null_pct: number
+  distinct: number
+  distinct_pct: number
+  non_distinct: number
+  non_distinct_pct: number
+  pattern_count: number
+  patterns: { pattern: string; count: number; pct: number }[]
+  top_pattern_pct: number
+  min_length: number | null
+  max_length: number | null
+  min: number | string | null
+  max: number | string | null
+  sum: number | null
+  mean: number | null
+  stdev: number | null
+  outliers: { count: number; low: number; high: number } | null
 }
 
 export interface RawTableProfile extends RawTable {
@@ -651,6 +676,7 @@ export interface AssistantStreamEvent {
   suggestions?: string[] // done: next questions to offer
   chart?: AssistantChart // done
   source?: string // done: where the customer data in the answer came from
+  event?: number // done: the audit event a thumbs up or down refers to
   detail?: string // error
 }
 
@@ -1023,4 +1049,43 @@ export interface SourceSetup {
   rules: { done: boolean; tables: number; of: number }
   silver: { done: boolean; rows: number }
   matched: { done: boolean; profiles: number; people: number }
+}
+
+// AI governance (backend api/governance_views.py): how Lumina's AI is used, from the audit log.
+export interface GovernanceSummary {
+  days: number
+  model: { enabled: boolean; model: string; host: string; internal: boolean | null; online: boolean | null }
+  usage: {
+    questions: number
+    model: number
+    quick: number
+    errors: number
+    avg_ms: number | null
+    slowest_ms: number | null
+    per_day: { day: string; model: number; quick: number; errors: number }[]
+    features: { feature: string; count: number }[]
+    models: { model: string; count: number }[]
+    tools: { tool: string; count: number }[]
+  }
+  users: { user: string; role: string; questions: number; last: string | null }[]
+  exposure: { customers: number; looked_up: number; top: { person: string; count: number }[]; blocked: number; denied: number }
+  quality: { up: number; down: number; latest_down: { event: number; note: string; at: string; question: string; user: string }[] }
+  policy: string[]
+}
+
+export interface GovernanceRow {
+  id: number
+  at: string
+  user: string
+  role: string
+  feature: string
+  model: string
+  question: string
+  tools: string[]
+  people: string[]
+  outcome: string
+  error: string
+  blocked: boolean
+  ms: number | null
+  rating: 'up' | 'down' | null
 }
