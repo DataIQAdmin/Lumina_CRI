@@ -44,13 +44,20 @@ WORDS = [
     (r"\boverdue (?:loans?|emis?|payments?|cards?|products?|accounts?)\b", "has_overdue_product", "true"),
     (r"\b(?:high) trust\b|\btrust band (?:is )?high\b", "trust_band", "high"),
     (r"\b(?:good) trust\b|\btrust band (?:is )?good\b", "trust_band", "good"),
-    (r"\blow trust\b|\btrust band (?:is )?low\b|\bquarantine", "trust_band", "low"),
+    (r"\b(?:low|lower|less|least|poor|bad|weak)(?:est)? trust\b|\btrust band (?:is )?low\b|\bquarantine", "trust_band",
+     "low"),
     (r"\bin review\b|\btrust band (?:is )?review\b", "trust_band", "review"),
 ]
 TRUST = re.compile(r"\b(?:trust(?: score)?|score)\D{0,12}?(?P<dir>below|under|less than|lower than|<|above|over|more than|"
                    r"greater than|higher than|>)\s*(?P<n>\d{1,3})\b")
 PLACE = re.compile(r"\b(?:in|from|at|of|living in|based in)\s+(?P<where>[a-z][a-z .&-]{1,40}?)"
                    r"(?=\s+(?:with|who|having|and|that|whose|which|where|but|having)\b|\s*[?.!,]|\s*$)")
+# Words never part of a place name: "customers in our customer data", "in both source systems" are not places.
+NOT_PLACE_WORDS = {"data", "database", "system", "systems", "source", "sources", "record", "records", "detail",
+                   "details", "information", "info", "summary", "both", "general", "table", "tables", "file", "files",
+                   "list", "lists", "words", "way", "short", "simple", "brief", "customer", "customers", "people",
+                   "report", "overview", "lumina", "lumi", "ai", "app", "application", "it", "that", "this", "which",
+                   "first", "last", "once", "least", "most", "start", "end", "moment", "time", "present", "now"}
 NOT_PLACES = {"kyc", "trust", "each", "them", "those", "these", "total", "all", "our bank", "lumina", "the bank",
               "this bank", "review", "quarantine", "detail", "details", "it", "him", "her", "this", "that"}
 ASKS_FOR_PEOPLE = re.compile(r"\b(?:how many|number of|count|list|show|which|who|find|get|give)\b|"
@@ -89,6 +96,7 @@ def conditions(question):
         where = m.group("where").strip(" .")
         where = re.sub(r"\s+(?:customers?|people|clients|state|city|district)$", "", where)
         if (not where or where in NOT_PLACES or where.split()[0] in NOT_PLACES or where.endswith("bank")
+                or NOT_PLACE_WORDS & set(where.split())
                 or where in sources
                 or any(re.fullmatch(p, where) for p, _, _ in WORDS)):
             continue
@@ -131,6 +139,13 @@ def describe(filters):
 
 def filtered(user, filters, skip=0, show=toolbox.MAX_LISTED):
     """A quick answer for customers matching filters: count and a page of them, with the context to follow up."""
+    from . import rawview
+
+    scored = {"trust_band", "trust_below", "trust_above"} & set(filters)
+    if scored and not rawview.built():  # trust scores come from matching; before it there are none to filter on
+        return {"answer": "No customer has a trust score yet: trust scores are given when matching runs, and it has "
+                          "not run for this bank. Once someone runs matching (Customers > Run matching), ask again.",
+                "tools": ["find_customers"], "people": [], "quick": True, "context": {"filters": filters}}
     found = toolbox.find_customers(user, _skip=skip, _show=show, **filters)
     if "error" in found:
         return {"answer": found["error"], "tools": ["find_customers"], "people": [], "quick": True,

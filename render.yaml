@@ -24,7 +24,18 @@ services:
       - key: FIELD_ENCRYPTION_KEY
         sync: false
       - key: LLM_API_KEY
-        sync: false  # only for an internal Ollama gateway. Hosted AI services are refused (ai/guard.py), so the helper stays off here.
+        sync: false  # only for an internal Ollama gateway. Hosted AI services are refused (ai/guard.py).
+      # Lumi AI's model: the lumina-ollama private service below, over Render's private network (an internal
+      # address, which ai/guard.py accepts). LLM_BASE_URL is http://<its internal host:port>/v1, set once by hand
+      # from lumina-ollama > Connect > Internal.
+      - key: LLM_ENABLED
+        value: "true"
+      - key: LLM_BASE_URL
+        sync: false
+      - key: LLM_MODEL
+        value: qwen2.5:7b
+      - key: LLM_TIMEOUT_SECONDS
+        value: "180"
       - key: CSRF_TRUSTED_ORIGINS
         sync: false
       - key: SYNC_RUNNER_TOKEN
@@ -37,3 +48,21 @@ services:
         sync: false
       - key: DJANGO_SUPERUSER_PASSWORD
         sync: false
+
+  # Lumi AI's model server: Ollama with qwen2.5:7b (ollama/Dockerfile). A private service has no public address;
+  # only services in this Render workspace and region reach it. Paid plan only: the 7B model needs about 8 GB of
+  # memory ("pro plus"). For a cheaper 4 GB plan ("pro"), set MODEL and the backend's LLM_MODEL to qwen3:4b.
+  - type: pserv
+    name: lumina-ollama
+    runtime: docker
+    plan: pro plus
+    region: singapore
+    rootDir: ollama
+    dockerfilePath: ./Dockerfile
+    envVars:
+      - key: MODEL
+        value: qwen2.5:7b
+    disk:
+      name: ollama-models
+      mountPath: /data
+      sizeGB: 10

@@ -72,7 +72,7 @@ function replyFor(result: RegexGeneration) {
   return result.explanation || (result.pattern ? 'Here is a regex for that format.' : 'Describe the value format you need.')
 }
 
-// Any screen can open the Lumina AI panel, e.g. the rule dialog when someone needs a new regex.
+// Any screen can open the Lumi AI panel, e.g. the rule dialog when someone needs a new regex.
 const OPEN_EVENT = 'lumina:open-genie'
 export const openGenie = () => window.dispatchEvent(new Event(OPEN_EVENT))
 export const onOpenGenie = (open: () => void) => {
@@ -263,18 +263,18 @@ export function GeniePanel({ open, onClose }: { open: boolean; onClose: () => vo
 
   return (
     <>
-      {open && <button type="button" className="genie-scrim" aria-label="Close Lumina AI panel" onClick={onClose} />}
-      <aside id="genie-panel" className={`genie-panel${open ? ' is-open' : ''}`} aria-label="Lumina AI assistant" aria-hidden={!open}>
+      {open && <button type="button" className="genie-scrim" aria-label="Close Lumi AI panel" onClick={onClose} />}
+      <aside id="genie-panel" className={`genie-panel${open ? ' is-open' : ''}`} aria-label="Lumi AI assistant" aria-hidden={!open}>
         <header className="genie-head">
-          <div className="genie-title"><BrandSymbol /><div><strong>Lumina AI</strong><span>{mode === 'customers' ? 'Customer assistant' : 'Regex assistant'}</span></div></div>
+          <div className="genie-title"><BrandSymbol /><div><strong>Lumi AI</strong><span>{mode === 'customers' ? 'Customer assistant' : 'Regex assistant'}</span></div></div>
           <div className="genie-head-actions">
             <button type="button" className="btn btn-ghost btn-icon" onClick={() => newChat()} aria-label="Start a new chat" title="New chat"><Icon name="edit" /></button>
             <button ref={historyButton} type="button" className={`btn btn-ghost btn-icon${historyOpen ? ' is-active' : ''}`} onClick={() => setHistoryOpen((value) => !value)} aria-label="Show chat history" title="Chat history" aria-expanded={historyOpen}><Icon name="history" /></button>
-            <button type="button" className="btn btn-ghost btn-icon" onClick={onClose} aria-label="Close Lumina AI"><Icon name="x" /></button>
+            <button type="button" className="btn btn-ghost btn-icon" onClick={onClose} aria-label="Close Lumi AI"><Icon name="x" /></button>
           </div>
         </header>
 
-        <div className="genie-modes" role="tablist" aria-label="What to ask Lumina AI">
+        <div className="genie-modes" role="tablist" aria-label="What to ask Lumi AI">
           <button type="button" role="tab" aria-selected={mode === 'customers'} className={`genie-mode${mode === 'customers' ? ' is-active' : ''}`} onClick={() => switchMode('customers')} disabled={busy}>Customers</button>
           <button type="button" role="tab" aria-selected={mode === 'regex'} className={`genie-mode${mode === 'regex' ? ' is-active' : ''}`} onClick={() => switchMode('regex')} disabled={busy}>Regex</button>
         </div>
@@ -351,7 +351,7 @@ export function GeniePanel({ open, onClose }: { open: boolean; onClose: () => vo
               setPrompt(event.target.value)
             }} onKeyDown={(event) => {
               if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); event.currentTarget.form?.requestSubmit() }
-            }} placeholder={mode === 'customers' ? 'Ask about a customer, e.g. Brief me on Rohan Kumar…' : 'Describe any format, e.g. Indian mobile with +91…'} aria-label="Ask Lumina AI" rows={2} disabled={busy} />
+            }} placeholder={mode === 'customers' ? 'Ask about a customer, e.g. Brief me on Rohan Kumar…' : 'Describe any format, e.g. Indian mobile with +91…'} aria-label="Ask Lumi AI" rows={2} disabled={busy} />
             {busy && live
               ? <button type="button" className="btn btn-icon" aria-label="Stop the answer" title="Stop" onClick={() => stopRef.current?.abort()}><Icon name="x" /></button>
               : <button type="submit" className="btn btn-primary btn-icon" aria-label="Send message" disabled={!prompt.trim() || busy}><Icon name="chevronRight" /></button>}

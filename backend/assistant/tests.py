@@ -601,3 +601,30 @@ def test_data_insight_checks_and_questions():
     assert _field(ODD.search("Show customers with odd mobile numbers").group("f")) == "mobile"
     assert _field(MISSING.search("customers without date of birth").group("f")) == "dob"
     assert UNLINKED.search("Show the rows not linked to a customer") and UNMAPPED.search("Which columns are not mapped?")
+
+
+def test_low_trust_wordings_are_conditions():
+    import re
+
+    from assistant.followup import WORDS
+
+    low = next(pattern for pattern, field, value in WORDS if field == "trust_band" and value == "low")
+    for q in ("Customers will less trust score", "customers with lower trust", "poor trust customers"):
+        assert re.search(low, q.lower()), q
+
+
+def test_phrases_that_are_not_places():
+    from assistant.followup import NOT_PLACE_WORDS
+
+    for phrase in ("our customer data", "both source systems", "the database"):
+        assert NOT_PLACE_WORDS & set(phrase.split()), phrase
+    for place in ("pune", "navi mumbai", "andhra pradesh"):
+        assert not NOT_PLACE_WORDS & set(place.split()), place
+
+
+def test_which_source_has_more_is_quick():
+    from assistant.router import WHICH_SOURCE
+
+    assert WHICH_SOURCE.search("Which source system has more customers, and by how much?")
+    assert WHICH_SOURCE.search("what system has the most customers")
+    assert not WHICH_SOURCE.search("which customers have more than one account")

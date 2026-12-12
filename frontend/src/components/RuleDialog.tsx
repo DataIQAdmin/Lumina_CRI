@@ -215,10 +215,10 @@ export function RuleDialog({
         <div className="lx-ask">
           <LibrarySelect library={library} column={column} onPick={fromLibrary} />
           <button type="button" className="btn" onClick={openGenie}>
-            <BrandMark size={16} /> Ask Lumina AI
+            <BrandMark size={16} /> Ask Lumi AI
           </button>
         </div>
-        <p className="muted text-sm rd-lead">Need a new regex? Copy values from the records above, ask Lumina AI, then paste its regex below.</p>
+        <p className="muted text-sm rd-lead">Need a new regex? Copy values from the records above, ask Lumi AI, then paste its regex below.</p>
         {offers.map((o) => (
           <OfferCard key={o.source} offer={o} chosen={o.pattern === pattern} onUse={() => setPattern(o.pattern)} />
         ))}

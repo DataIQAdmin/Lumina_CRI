@@ -311,6 +311,10 @@ def _place(user, where):
     return "\n".join(lines), [c["person"] for c in found["first"]]
 
 
+WHICH_SOURCE = re.compile(r"\b(?:which|what)\s+(?:source|system|source system)s?\s+(?:has|have|holds?|sends?|gives?)\s+"
+                          r"(?:the\s+)?(?:more|most|fewer|less|least|highest|lowest)\b", re.I)
+
+
 def quick_answer(user, question, context=None):
     """{answer, tools, people, quick: True, context} for a recognised question (or a follow-up to the last answer,
     see followup.py), else None. context is what the next question may refer to."""
@@ -324,6 +328,15 @@ def quick_answer(user, question, context=None):
         from .followup import insight_answer
 
         got = insight_answer(user, question)  # "what looks wrong in our data?" and its lists
+    if got is None and WHICH_SOURCE.search(question):
+        got = _quick(user, "customers by source")  # "which source has more customers?": the same counts, compared
+        if got is not None:
+            counts = [(m.group(1), int(m.group(2))) for m in re.finditer(r"^- (.+?): (\d+)\s*$", got["answer"], re.M)]
+            if len(counts) >= 2:
+                counts.sort(key=lambda c: -c[1])
+                (top, n), (second, m) = counts[0], counts[1]
+                got["answer"] += (f"\n{top} has the most: {n - m} more than {second}." if n != m
+                                  else f"\n{top} and {second} have the same number.")
     if got is None:
         got = _quick(user, question)
     if got is None:
@@ -464,7 +477,7 @@ def _usage(user, days):
     people = {}
     for e in asked:
         people[e["actor_name"]] = people.get(e["actor_name"], 0) + 1
-    lines = [f"Lumina AI in the last {days} days: {len(asked)} customer questions, {len(regex)} regex requests.",
+    lines = [f"Lumi AI in the last {days} days: {len(asked)} customer questions, {len(regex)} regex requests.",
              f"- Instant answers (no model): {quick}", f"- Model answers: {len(asked) - quick - failed}",
              f"- Failed: {failed}"]
     if people:
@@ -555,6 +568,10 @@ def _quick(user, question):
             if re.search(r"\bbank$|^(?:lumina|total|all|here|this org(?:anisation|anization)?)$", where, re.I):
                 # "customers in Axis Bank / our bank": this bank's own customers, i.e. the total.
                 return {"answer": _total(user), "tools": ["customer_totals"], "people": [], "quick": True}
+            from .followup import NOT_PLACE_WORDS
+
+            if NOT_PLACE_WORDS & set(where.lower().split()):
+                return None  # "customers in our customer data": not a place, so the model answers
             answer, people = _place(user, where)
             from .places import match as place_match
 

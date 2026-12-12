@@ -1,0 +1,18 @@
+# The Lumina backend (Django + gunicorn) on the Oracle server, listening on 127.0.0.1:8000 behind Caddy.
+# Installed by setup.sh to /etc/systemd/system/. Settings come from /etc/lumina/backend.env.
+[Unit]
+Description=Lumina CRI backend
+After=network-online.target ollama.service
+Wants=network-online.target
+
+[Service]
+User=__USER__
+WorkingDirectory=/opt/lumina/repo/backend
+EnvironmentFile=/etc/lumina/backend.env
+# --timeout 300: an AI answer on this CPU-only server can take 1-2 minutes; gunicorn.conf.py's 120 s is too short.
+ExecStart=/opt/lumina/venv/bin/gunicorn config.wsgi --bind 127.0.0.1:8000 --timeout 300
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

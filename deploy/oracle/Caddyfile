@@ -1,0 +1,12 @@
+# HTTPS in front of the Lumina backend. Caddy gets and renews the certificate by itself.
+# setup.sh replaces __HOST__ with <ip-with-dashes>.sslip.io and installs this as /etc/caddy/Caddyfile.
+__HOST__ {
+	encode gzip
+	reverse_proxy 127.0.0.1:8000 {
+		# Lumi AI streams its answers: send each piece as it comes, and wait for slow CPU answers.
+		flush_interval -1
+		transport http {
+			read_timeout 300s
+		}
+	}
+}

@@ -241,7 +241,7 @@ export function Layout() {
             {/* Hidden while the panel is open; the panel's close button brings it back. */}
             {!genieOpen && <button type="button" className="genie-trigger" onClick={() => setGenieOpen(true)} aria-expanded={false} aria-controls="genie-panel">
               <span className="genie-trigger-mark" aria-hidden="true"><BrandMark size={20} /></span>
-              <span>Lumina AI</span>
+              <span>Lumi AI</span>
             </button>}
           </div>
         </header>

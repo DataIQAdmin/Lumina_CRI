@@ -181,7 +181,7 @@ MAX_TURNS = 6  # earlier chat turns sent along, so "make +91 optional" can refin
 MAX_WISH = 500
 
 GENERATE_SYSTEM = (
-    "You are Lumina AI, a regex assistant inside an Indian bank's customer data platform. The person describes a "
+    "You are Lumi AI, a regex assistant inside an Indian bank's customer data platform. The person describes a "
     "value format in words and you write one regular expression for it. The data holds Indian customer records; "
     "fields include: customer ID / CIF, name, father's name, date of birth, gender, PAN, Aadhaar, CKYC number, "
     "passport, voter ID, driving licence, mobile (Indian, may have +91 / 91 / 0 in front), landline, email, "
