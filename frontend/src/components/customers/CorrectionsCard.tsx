@@ -54,7 +54,7 @@ export function CorrectionsCard({ p, onChanged }: { p: PersonDetail; onChanged: 
         )}
       </div>
       {list.error && <ErrorAlert message={list.error} />}
-      {items.length === 0 && !list.error && <p className="muted text-sm">No fixes proposed for this customer.</p>}
+      {items.length === 0 && !list.error && <p className="muted text-sm hm-empty">No fixes proposed for this customer.</p>}
       {items.map((c) => (
         <div key={c.id} className="hm-row">
           <div className="hm-grow">

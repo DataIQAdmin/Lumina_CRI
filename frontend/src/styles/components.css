@@ -3310,6 +3310,7 @@ code {
 .genie-compose:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 .genie-compose textarea { flex: 1; min-width: 0; min-height: 42px; max-height: 120px; resize: vertical; border: 0; outline: 0; background: transparent; color: var(--text); font: inherit; font-size: var(--text-sm); line-height: 1.5; }
 .genie-compose textarea::placeholder { color: var(--text-4); }
+.genie-compose textarea:focus, .genie-compose textarea:focus-visible { outline: none; box-shadow: none; border: 0; } /* the whole box shows focus, not the text area inside it */
 .genie-compose > button { flex: none; border-radius: 50%; }
 .genie-footnote { margin: 8px 4px 0; color: var(--text-4); font-size: 11px; text-align: center; }
 
@@ -10576,4 +10577,77 @@ td.num .count-button {
   color: var(--text-muted, inherit);
   opacity: 0.75;
   font-size: var(--text-xs);
+}
+
+/* Suggested rules: the rule's name and state on one line, its regex in a code chip below with room to read it. */
+.dq-rules .dq-rules-col {
+  width: 20%;
+}
+
+.dq-rules .dq-rules-holds {
+  width: 14%;
+}
+
+.dq-rule-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.dq-rule-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+}
+
+.dq-rule-name {
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
+
+.dq-rules .dq-rule-code {
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  padding: 4px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-sunken);
+  border: 1px solid var(--border);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+/* Customer page, Data quality card: the tiles and the notes below them sit inside the card's padding. */
+.card > .qx-grid {
+  margin: 0;
+  padding: 16px 18px;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 12px;
+}
+
+.card > .qx-grid .qx-dim {
+  padding: 12px 14px;
+  gap: 8px;
+}
+
+.card > .qx-grid .qx-dim .dq-filled {
+  min-height: 22px;
+}
+
+.card > .qx-detail {
+  margin: 0 18px 18px;
+  padding: 12px 14px 12px 32px;
+  border-radius: 10px;
+  background: var(--surface-sunken);
+  border: 1px solid var(--border);
+  line-height: 1.55;
+}
+
+.card > .qx-detail:empty {
+  display: none;
 }
