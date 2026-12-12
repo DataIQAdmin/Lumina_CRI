@@ -446,4 +446,6 @@ def test_known_formats_and_example_ids_get_a_regex_without_the_model():
     assert quick_regex("customer id like C-10001")["pattern"] == r"^C-[0-9]{5}$"
     both = quick_regex("Create regex for customer id and pan card")
     assert both["pattern"] == "" and "PAN" in both["explanation"] and "C-10001" in both["explanation"]
-    assert quick_regex("Office or home address line") is None
+    assert quick_regex("Office or home address line")["explanation"].startswith("Address line")  # no model needed
+    assert quick_regex("email address")["pattern"].startswith("^[A-Za-z0-9._%+-]+@")  # not read as an address
+    assert quick_regex("a regex for something unusual") is None  # anything else still goes to the model
