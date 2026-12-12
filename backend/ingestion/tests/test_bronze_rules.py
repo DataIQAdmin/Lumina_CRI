@@ -449,3 +449,24 @@ def test_known_formats_and_example_ids_get_a_regex_without_the_model():
     assert quick_regex("Office or home address line")["explanation"].startswith("Address line")  # no model needed
     assert quick_regex("email address")["pattern"].startswith("^[A-Za-z0-9._%+-]+@")  # not read as an address
     assert quick_regex("a regex for something unusual") is None  # anything else still goes to the model
+
+
+def test_lumi_ai_builtin_patterns_answer_without_the_model():
+    """Each of Lumi AI's own formats: every example passes, every bad example fails, and common wordings find it."""
+    import re
+
+    from ingestion.regex_quick import EXTRA_REGEXES, quick_regex
+
+    for r in EXTRA_REGEXES:
+        compiled = re.compile(r["pattern"])
+        assert all(compiled.fullmatch(v) for v in r["examples"]), r["name"]
+        assert not any(compiled.fullmatch(v) for v, _ in r["bads"]), r["name"]
+    asks = {"GSTIN": "GST number", "UPI ID": "regex for upi id", "Vehicle registration number": "vehicle number",
+            "Bank account number": "bank account number", "CIN (company number)": "CIN",
+            "Date, any common format": "date of birth"}
+    for name, ask in asks.items():
+        got = quick_regex(ask)
+        assert got and got["pattern"] == next(r["pattern"] for r in EXTRA_REGEXES if r["name"] == name), ask
+        assert len(got["valid_examples"]) >= 1 and got["invalid_examples"]
+    assert quick_regex("date in dd-mm-yyyy")["explanation"].startswith("Date, DD-MM-YYYY")  # the exact shape asked
+    assert quick_regex("account number like AC-12345")["pattern"] == r"^AC-[0-9]{5}$"  # own IDs still from the example

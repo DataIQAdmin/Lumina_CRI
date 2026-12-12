@@ -8,7 +8,7 @@ Anything else (or a pattern whose customer is unclear, like "brief me on him") g
 
 import re
 
-from . import tools as toolbox
+from . import rawview, tools as toolbox
 
 _WHO = r"(?P<who>[\w .'@-]{2,80}?)"
 PATTERNS = [
@@ -368,6 +368,11 @@ def quick_answer(user, question, context=None):
     if got is None and context:
         got = follow_up(user, question, context)
     if got is None:
+        from . import cards
+
+        if cards.SUMMARY.match(" ".join(question.split())):
+            got = cards.summary(user)  # "summary of our data": one card with totals, sources, places, problems
+    if got is None:
         from .followup import insight_answer
 
         got = insight_answer(user, question)  # "what looks wrong in our data?" and its lists
@@ -393,6 +398,8 @@ def quick_answer(user, question, context=None):
         got["context"] = {"people": people[:10], **({"person": people[0]} if len(people) == 1 else {})}
     if got is not None:
         from .followup import chart, suggestions
+
+        got["open"] = "page" if rawview.built() else "ask"  # customer IDs open their page only once matching has run
 
         if not got.get("source"):
             from .rawview import source_line
@@ -549,7 +556,10 @@ def _extra(user, text):
             if a is None or b is None:
                 return {"answer": pa or pb or "Name two customers to compare.", "tools": ["find_customer"],
                         "people": [], "quick": True}
-            return {"answer": _compare(user, a, b), "tools": ["compare_customers"], "people": [a, b], "quick": True}
+            from . import cards
+
+            return cards.compare(user, a, b) or {"answer": _compare(user, a, b), "tools": ["compare_customers"],
+                                                 "people": [a, b], "quick": True}
         if kind == "why_trust":
             person, problem = _resolve(user, g.get("a") or g.get("b"))
             if person is None:
@@ -631,6 +641,12 @@ def _quick(user, question):
         if kind == "find":
             answer, people = _find(user, who)
             return {"answer": answer, "tools": ["find_customer"], "people": people, "quick": True}
+        if kind in ("briefing", "about") and not rawview.built():
+            from . import cards
+
+            card = cards.brief(user, who)  # every record of this person, side by side, with what to check
+            if card is not None:
+                return card
         person, problem = _one(user, who)
         if person is None:
             return {"answer": problem, "tools": ["find_customer"], "people": [], "quick": True}

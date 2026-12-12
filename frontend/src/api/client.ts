@@ -40,6 +40,7 @@ import type {
   RawTableProfile,
   RegexCheck,
   AssistantAnswer,
+  AssistantCard,
   AssistantChart,
   AssistantContext,
   AssistantStreamEvent,
@@ -331,7 +332,7 @@ export const api = {
   // with the customer IDs it was about. Lines of JSON (application/x-ndjson) from /assistant/stream/.
   assistantStream: async (question: string, history: { role: 'user' | 'assistant'; text: string }[],
     onEvent: (event: AssistantStreamEvent) => void, signal?: AbortSignal,
-    context?: AssistantContext): Promise<{ people: string[]; context?: AssistantContext; suggestions?: string[]; chart?: AssistantChart; source?: string }> => {
+    context?: AssistantContext): Promise<{ people: string[]; context?: AssistantContext; suggestions?: string[]; chart?: AssistantChart; source?: string; card?: AssistantCard; open?: 'page' | 'ask' }> => {
     const response = await fetch(`${ORG_BASE}/api/assistant/stream/`, {
       method: 'POST',
       credentials: 'same-origin',
@@ -360,7 +361,7 @@ export const api = {
         if (!line.trim()) continue
         const event = JSON.parse(line) as AssistantStreamEvent
         if (event.type === 'error') throw new ApiError(400, event.detail ?? 'The assistant did not answer.')
-        if (event.type === 'done') return { people: event.people ?? [], context: event.context, suggestions: event.suggestions, chart: event.chart, source: event.source }
+        if (event.type === 'done') return { people: event.people ?? [], context: event.context, suggestions: event.suggestions, chart: event.chart, source: event.source, card: event.card, open: event.open }
         onEvent(event)
       }
       if (done) throw new ApiError(0, 'The answer was cut off. Please try again.')

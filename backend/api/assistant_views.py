@@ -60,7 +60,7 @@ def chat(request):
            question=cleaned, redacted=redacted, tools=out["tools"],
            people=out["people"], outcome="ok")
     return Response({"answer": out["answer"], "people": out["people"], "context": out.get("context") or {},
-                     **{k: out[k] for k in ("suggestions", "chart", "source") if out.get(k)}})
+                     **{k: out[k] for k in ("suggestions", "chart", "source", "card", "open") if out.get(k)}})
 
 
 @api_view(["POST"])
@@ -90,7 +90,7 @@ def chat_stream(request):
                        question=cleaned, redacted=redacted, tools=event["tools"], people=event["people"],
                        outcome="ok", streamed=True)
                 yield line({"type": "done", "people": event["people"], "context": event.get("context") or {},
-                            **{k: event[k] for k in ("suggestions", "chart", "source") if event.get(k)}})
+                            **{k: event[k] for k in ("suggestions", "chart", "source", "card", "open") if event.get(k)}})
         except AssistantError as exc:
             record(request, AuditEvent.AI_REQUEST, target="assistant", feature="assistant", model=settings.LLM_MODEL,
                    question=cleaned, redacted=redacted, outcome="error", error=str(exc)[:300], streamed=True)

@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 
 import { api } from '../api/client'
-import type { AssistantChart, AssistantContext, RegexGeneration } from '../api/types'
+import type { AssistantCard, AssistantChart, AssistantContext, RegexGeneration } from '../api/types'
 import { ORG_CODE } from '../organization'
 import { BrandMark } from './BrandMark'
 import { Icon } from './Icon'
@@ -19,6 +19,8 @@ type Message = {
   suggestions?: string[] // next questions offered as buttons
   chart?: AssistantChart // bars for a breakdown answer
   source?: string // where the customer data came from
+  card?: AssistantCard // a customer briefing or data summary
+  open?: 'page' | 'ask' // clicking a customer ID opens their page, or asks about them here (before matching)
   question?: string // what was asked
   error?: boolean
 }
@@ -214,12 +216,12 @@ export function GeniePanel({ open, onClose }: { open: boolean; onClose: () => vo
         // The answer appears as the model writes it; tool look-ups show as a status line meanwhile.
         // The last answer's context lets "which of them…" or "the first one" continue the conversation.
         const last = [...messages].reverse().find((message) => message.role === 'assistant' && message.context)
-        const { people, context, suggestions, chart, source } = await api.assistantStream(text, history, (event) => {
+        const { people, context, suggestions, chart, source, card, open } = await api.assistantStream(text, history, (event) => {
           if (event.type === 'delta') written += event.text ?? ''
           if (event.type === 'reset') written = ''
           setLive({ text: written, status: event.type === 'status' ? event.text ?? '' : '' })
         }, stop.signal, last?.context)
-        add({ role: 'assistant', text: written.trim() || 'I could not find an answer.', people, context, suggestions, chart, source, question: text })
+        add({ role: 'assistant', text: written.trim() || 'I could not find an answer.', people, context, suggestions, chart, source, card, open, question: text })
       } catch (error) {
         if (stop.signal.aborted) add({ role: 'assistant', text: written.trim() ? `${written.trim()} … (stopped)` : 'Stopped.' })
         else add({ role: 'assistant', text: (error as Error).message, error: true })
@@ -261,6 +263,12 @@ export function GeniePanel({ open, onClose }: { open: boolean; onClose: () => vo
     newChat()
   }
 
+  // A customer ID in an answer: opens the customer's page once matching has run; before that the page has nothing
+  // to show, so it asks Lumi AI for the briefing instead.
+  const person = (id: string, how: Message['open'], className = 'genie-id') => how === 'ask'
+    ? <button type="button" key={id} className={className} title={`Brief me on ${id}`} disabled={busy} onClick={() => void send(undefined, `Brief me on ${id}`)}>{id}</button>
+    : <Link key={id} className={className} to={`/customers/${encodeURIComponent(id)}`} onClick={onClose} title="Open the customer page">{id}</Link>
+
   return (
     <>
       {open && <button type="button" className="genie-scrim" aria-label="Close Lumi AI panel" onClick={onClose} />}
@@ -297,7 +305,7 @@ export function GeniePanel({ open, onClose }: { open: boolean; onClose: () => vo
 
         <div className="genie-messages" role="log" aria-live="polite" aria-label="Chat history">
           {messages.map((message) => <div key={message.id} id={`genie-msg-${message.id}`} className={`genie-message is-${message.role}${message.error ? ' has-error' : ''}${focus === message.id ? ' is-found' : ''}`}>
-            <p>{message.text}</p>
+            {message.card ? <AnswerCard card={message.card} person={(id) => person(id, message.open)} ask={(q) => void send(undefined, q)} busy={busy} /> : <p>{withIds(message.text, message.people, (id) => person(id, message.open))}</p>}
             {message.chart && <figure className="genie-chart" aria-label={message.chart.title}>
               {message.chart.bars.map((bar) => {
                 const top = Math.max(...message.chart!.bars.map((b) => b.value), 1)
@@ -309,11 +317,11 @@ export function GeniePanel({ open, onClose }: { open: boolean; onClose: () => vo
               })}
             </figure>}
             {!!message.people?.length && <div className="genie-people" aria-label="Customers in this answer">
-              {message.people.slice(0, 12).map((person) => <Link key={person} className="genie-chip" to={`/customers/${encodeURIComponent(person)}`} onClick={onClose}>{person}</Link>)}
+              {message.people.slice(0, 12).map((id) => person(id, message.open, 'genie-chip'))}
               {message.people.length > 12 && <span className="genie-chip" title="Every customer is listed in the answer">+{message.people.length - 12} more</span>}
             </div>}
             {message.source && <p className="genie-source">{message.source}</p>}
-            {message.role === 'assistant' && message.question && !message.error && !!message.suggestions?.length && <div className="genie-after">
+            {message.role === 'assistant' && message.question && !message.error && !message.card?.actions?.length && !!message.suggestions?.length && <div className="genie-after">
               {!!message.suggestions?.length && message.id === messages[messages.length - 1]?.id && !busy && <div className="genie-suggestions" aria-label="Ask next">
                 {message.suggestions.map((s) => <button type="button" key={s} className="genie-chip" onClick={() => void send(undefined, s)}>{s}</button>)}
               </div>}
@@ -370,4 +378,39 @@ export function GeniePanel({ open, onClose }: { open: boolean; onClose: () => vo
 
 function BrandSymbol() {
   return <span className="genie-symbol" aria-hidden="true"><BrandMark size={22} /></span>
+}
+
+
+// The answer text with each customer ID it names turned into a clickable ID.
+function withIds(text: string, people: string[] | undefined, render: (id: string) => ReactNode) {
+  const ids = (people ?? []).filter((id) => id.length >= 4)
+  if (!ids.length) return text
+  const pattern = new RegExp(`(${ids.map((id) => id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})`, 'g')
+  return text.split(pattern).map((part, i) => (i % 2 ? <span key={i}>{render(part)}</span> : part))
+}
+
+// A customer briefing or a data summary: big numbers, one block per record or list, things to check, next questions.
+function AnswerCard({ card, person, ask, busy }: { card: AssistantCard; person: (id: string) => ReactNode; ask: (question: string) => void; busy: boolean }) {
+  return <div className={`genie-card is-${card.kind}`}>
+    <div className="genie-card-head"><strong>{card.title}</strong>{card.subtitle && <span>{card.subtitle}</span>}</div>
+    {!!card.stats?.length && <dl className="genie-card-stats">
+      {card.stats.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
+    </dl>}
+    {card.sections?.map((section) => <section key={section.title + (section.id ?? '')} className="genie-card-section">
+      <h4>{section.title}{section.id && <> · {person(section.id)}</>}</h4>
+      <dl>{section.rows.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
+    </section>)}
+    {card.columns && card.table && <table className="genie-compare">
+      <thead><tr><th>Detail</th>{card.columns.map((c) => <th key={c.id}>{person(c.id)}{c.source && <small>{c.source}</small>}</th>)}</tr></thead>
+      <tbody>{card.table.map(([label, first, second, state]) => <tr key={label} className={`is-${state}`} title={state === 'same' ? 'Same in both' : state === 'only' ? 'Sent by only one record' : 'Different'}>
+        <th scope="row">{label}</th><td>{first}</td><td>{second}</td>
+      </tr>)}</tbody>
+    </table>}
+    {!!card.flags?.length && <ul className="genie-card-flags" aria-label="Things to check">
+      {card.flags.map((flag) => <li key={flag.text} className={`is-${flag.tone}`}>{flag.tone === 'warn' ? '⚠' : 'ℹ'} {flag.text}</li>)}
+    </ul>}
+    {!!card.actions?.length && <div className="genie-card-actions">
+      {card.actions.map((action) => <button type="button" key={action.label} className="btn btn-sm" disabled={busy} onClick={() => ask(action.ask)}>{action.label}</button>)}
+    </div>}
+  </div>
 }

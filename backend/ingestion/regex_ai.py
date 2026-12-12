@@ -151,7 +151,10 @@ def suggest(table, column, wish=""):
     proper, the model is told why and asked once more. _wish (the request as sent) and _redacted ({kind: count} of
     personal values taken out) are for the audit log; the view removes them before answering."""
     if not settings.LLM_ENABLED:
-        raise AiError("The AI helper is not set up yet. Pick a regex from the library meanwhile.")
+        raise AiError("I don't have a ready pattern for that, and the AI model is not running here. Built-in "
+                      "formats: PAN, Aadhaar, mobile, PIN code, IFSC, GSTIN, email, date, passport, voter ID, driving "
+                      "licence, vehicle number, bank account number, UPI ID, CIN. For your own IDs, give one example, "
+                      "e.g. \"customer ID like C-10001\".")
     wish, redacted = scrub(wish.strip()[:300])
     ask = describe(table, column) + "\n\n" + (
         f"What the user wants: {wish}" if wish else "Suggest the correct format for this column.")
@@ -234,7 +237,10 @@ def generate(wish, history=None):
         return {"pattern": quick["pattern"], "explanation": quick["explanation"], "matching": matching,
                 "failing": failing, "_wish": wish, "_redacted": redacted, "_quick": True}
     if not settings.LLM_ENABLED:
-        raise AiError("The AI helper is not set up yet. Pick a regex from the library meanwhile.")
+        raise AiError("I don't have a ready pattern for that, and the AI model is not running here. Built-in "
+                      "formats: PAN, Aadhaar, mobile, PIN code, IFSC, GSTIN, email, date, passport, voter ID, driving "
+                      "licence, vehicle number, bank account number, UPI ID, CIN. For your own IDs, give one example, "
+                      "e.g. \"customer ID like C-10001\".")
     messages = [{"role": "system", "content": GENERATE_SYSTEM}, *_history(history), {"role": "user", "content": wish}]
     for _ in range(2):
         answer = _ask(messages)

@@ -381,10 +381,9 @@ def kyc(person):
 
 def rows_of(user, person):
     """The rows each source sent for one customer, as tools.source_rows() gives them, from memory."""
-    from accounts.masking import mask
     from accounts.roles import can
 
-    from .tools import LABELS
+    from .tools import LABELS, masked
 
     pii = can(user, "view_pii")
     out = []
@@ -395,7 +394,7 @@ def rows_of(user, person):
             if value in (None, "") or column.startswith("_") or i == meta["id_at"]:
                 continue
             label = LABELS.get(field, column)
-            shown[label] = value if pii else mask(field, str(value))
+            shown[label] = value if pii else masked(field, value)
         out.append({"source": meta["source"], "table": meta["name"], "record_key": person, "values": shown,
                     "customer_id": ""})
     return out[:12]

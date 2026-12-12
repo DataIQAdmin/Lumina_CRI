@@ -650,3 +650,25 @@ def test_small_talk_needs_no_model():
         assert small_talk(q) and small_talk(q)["quick"], q
     for q in ("hi, how many customers in Pune?", "customers in Pune", "history of AXC1004699"):
         assert small_talk(q) is None, q
+
+
+def test_summary_card_questions():
+    """"Summary of our data" and its wordings get the summary card, not the model; other questions do not."""
+    from assistant.cards import SUMMARY
+
+    for q in ["Summary of our data", "give me a summary", "overview", "data summary", "Summarise our customers",
+              "show me an overview of the customer data", "How does our data look?"]:
+        assert SUMMARY.match(q), q
+    for q in ["what looks wrong in our data?", "summary of Sneha Verma", "customers in Pune"]:
+        assert not SUMMARY.match(q), q
+
+
+def test_card_text_lists_every_part():
+    """A card's plain text (kept in chat history and search) has the title, numbers, blocks and things to check."""
+    from assistant.cards import text
+
+    card = {"title": "Sneha Verma", "subtitle": "2 records in 2 sources", "stats": [["Segment", "SME"]],
+            "sections": [{"title": "Axis Core Banking", "id": "AXC1", "rows": [["City", "Delhi"]]}],
+            "flags": [{"tone": "warn", "text": "No PAN on file."}]}
+    assert text(card) == ("Sneha Verma (2 records in 2 sources)\nSegment: SME\nAxis Core Banking AXC1:\n- City: Delhi\n"
+                          "To check:\n- No PAN on file.")

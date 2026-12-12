@@ -651,7 +651,22 @@ export interface AssistantStreamEvent {
   suggestions?: string[] // done: next questions to offer
   chart?: AssistantChart // done
   source?: string // done: where the customer data in the answer came from
+  card?: AssistantCard // done: a customer briefing or data summary, shown as a card
+  open?: 'page' | 'ask' // done: what clicking a customer ID does (their page, or ask about them here)
   detail?: string // error
+}
+
+// A customer briefing or a data summary, built from the data with no model (backend/assistant/cards.py).
+export interface AssistantCard {
+  kind: 'customer' | 'summary' | 'compare'
+  title: string
+  subtitle?: string
+  stats?: [string, string][]
+  sections?: { title: string; id?: string; rows: [string, string][] }[]
+  flags?: { tone: 'warn' | 'info'; text: string }[]
+  columns?: { id: string; source: string }[] // compare: the two records
+  table?: [string, string, string, 'same' | 'different' | 'only'][] // compare: detail, first, second, how they agree
+  actions?: { label: string; ask: string }[]
 }
 
 export interface RegexGeneration {

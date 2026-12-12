@@ -60,12 +60,24 @@ def _labels():
 LABELS = _labels()
 
 
+def masked(field, value):
+    """accounts.masking.mask, but a date of birth in any shape (22-11-1977, 15-AUG-1998) first becomes ISO, so only
+    the year shows: 1977-••-••."""
+    from accounts.masking import mask
+
+    value = str(value)
+    if field == "dob":
+        from matching.normalize import day
+
+        value = day(value) or (re.findall(r"(?:19|20)\d\d", value) or ["••••"])[-1]
+    return mask(field, value)
+
+
 def source_rows(user, text="", keys=None, limit=MAX_ROWS):
     """Rows exactly as each source system sent them (database tables, CSV and JSON files alike), found by any text
     in them or by the customer's record keys: [{source, table, customer_id, record_key, values: {column: value}}].
     Identity numbers are stored masked; mobile, email and date of birth are masked too for roles without
     view_pii. Used when the cleaned records are empty, e.g. before any data rule is applied."""
-    from accounts.masking import mask
     from ingestion.models import FieldMap, RawRow, RawTable
     from matching.models import Profile
 
@@ -102,7 +114,7 @@ def source_rows(user, text="", keys=None, limit=MAX_ROWS):
                     continue
                 # A mapped column is shown under Lumina's own label ("Mobile"), others under the source's name.
                 label = LABELS.get(fields.get(column, ""), column)
-                shown[label] = value if pii else mask(fields.get(column, ""), str(value))
+                shown[label] = value if pii else masked(fields.get(column, ""), value)
             out.append({"source": table.source.name, "table": table.name, "record_key": key, "values": shown})
             if len(out) >= limit:
                 break
@@ -833,8 +845,6 @@ def explain_trust(user, person):
 def compare_customers(user, first, second):
     """Two customers side by side: each detail from their records, and whether the two agree. PAN and Aadhaar are
     compared by fingerprint, never shown in full; contact details are masked for roles without view_pii."""
-    from accounts.masking import mask
-
     a, b = str(first or "").strip(), str(second or "").strip()
     for p in (a, b):
         if not _known(p):
@@ -860,7 +870,7 @@ def compare_customers(user, first, second):
         va, vb = values.get(a, {}).get(field, ""), values.get(b, {}).get(field, "")
         if not va and not vb:
             continue
-        show = (lambda v: v) if pii else (lambda v, f=field: mask(f, str(v)))
+        show = (lambda v: v) if pii else (lambda v, f=field: masked(f, v))
         rows.append({"field": LABELS.get(field, field), "first": show(va) if va else "", "second": show(vb) if vb else "",
                      "same": bool(va and vb and norm(field, va) == norm(field, vb))})
     return {"first": a, "second": b, "details": rows,
